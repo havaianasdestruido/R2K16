@@ -1,10 +1,13 @@
 ---
 layout: null
 sitemap: false
+# site.html_pages (not site.pages): GitHub Pages' jekyll-optional-front-matter
+# plugin promotes static files (css/txt/...) to pages, and site.pages would
+# list them as sitemap URLs. html_pages only yields pages rendered to HTML.
 ---
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-{%- for page in site.pages -%}
+{%- for page in site.html_pages -%}
 {%- unless page.sitemap == false -%}
   <url>
     <loc>{{ page.url | absolute_url | escape }}</loc>
