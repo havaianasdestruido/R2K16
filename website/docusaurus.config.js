@@ -2,9 +2,16 @@
  * Docusaurus configuration for the R2K16 codebase documentation.
  *
  * The docs are served from a sub-path of the GitHub Pages site:
- *   https://havaianasdestruido.github.io/R2K16/docs/
- * The primary webpage at https://havaianasdestruido.github.io/R2K16/ is a
+ *   https://pato.is-a.dev/R2K16/docs/
+ * The primary webpage at https://pato.is-a.dev/R2K16/ is a
  * separate Jekyll site (see the `site/` folder at the repository root).
+ *
+ * Canonical host note: `url` below is the canonical host for every
+ * <link rel="canonical">, og:url and sitemap.xml entry Docusaurus emits.
+ * pato.is-a.dev is the custom domain of the *user* site
+ * (havaianasdestruido.github.io repo), so this project site inherits it
+ * under the /R2K16/ path (GitHub Pages reports this site's URL as
+ * https://pato.is-a.dev/R2K16/). Do NOT add a CNAME file to this repo.
  *
  * Base URL note:
  *  - The default here matches GitHub Pages (docs live under /R2K16/docs/).
@@ -21,9 +28,19 @@ const config = {
   tagline: 'Codebase documentation for R2K16 — the modded 2016 Roblox engine',
   favicon: 'img/favicon.svg',
 
-  // GitHub Pages (project pages live under /<repo-name>/)
-  url: 'https://havaianasdestruido.github.io',
+  // GitHub Pages custom domain (project pages live under /<repo-name>/ on
+  // the user site's domain — see the canonical host note above). This is the
+  // origin Docusaurus uses for canonicals, og:url and sitemap.xml.
+  url: 'https://pato.is-a.dev',
   baseUrl,
+
+  // GitHub Pages serves directories at their trailing-slash URL (it 301s
+  // /docs/getting-started/prerequisites -> .../prerequisites/). Canonicals
+  // must name the URL that is actually served, so force the trailing-slash
+  // form everywhere — otherwise every leaf doc's canonical points at a
+  // redirecting URL (Google Search Console: "Alternate page with proper
+  // canonical tag" / canonical mismatch).
+  trailingSlash: true,
 
   // GitHub repo
   organizationName: 'havaianasdestruido',
@@ -48,7 +65,7 @@ const config = {
         docs: {
           // Docs-only mode: this Docusaurus app exists solely to serve the
           // docs. Combined with baseUrl '/R2K16/docs/' the docs are published
-          // at https://havaianasdestruido.github.io/R2K16/docs/.
+          // at https://pato.is-a.dev/R2K16/docs/.
           routeBasePath: '/',
           sidebarPath: require.resolve('./sidebars.js'),
           editUrl:
@@ -106,7 +123,7 @@ const config = {
             position: 'left',
           },
           {
-            href: 'https://havaianasdestruido.github.io/R2K16/',
+            href: 'https://pato.is-a.dev/R2K16/',
             label: 'Homepage',
             position: 'right',
           },
@@ -143,7 +160,7 @@ const config = {
           {
             title: 'Project',
             items: [
-              { label: 'Homepage', href: 'https://havaianasdestruido.github.io/R2K16/' },
+              { label: 'Homepage', href: 'https://pato.is-a.dev/R2K16/' },
               { label: 'GitHub', href: 'https://github.com/havaianasdestruido/R2K16' },
               { label: 'Roadmap', to: '/reference/roadmap' },
               { label: 'Glossary', to: '/reference/glossary' },

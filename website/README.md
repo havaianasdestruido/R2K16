@@ -2,9 +2,9 @@
 
 Full codebase documentation for the R2K16 repository, built with
 [Docusaurus 3](https://docusaurus.io/) and published at
-<https://havaianasdestruido.github.io/R2K16/docs/>.
+<https://pato.is-a.dev/R2K16/docs/>.
 
-> The **primary webpage** at <https://havaianasdestruido.github.io/R2K16/> is a
+> The **primary webpage** at <https://pato.is-a.dev/R2K16/> is a
 > separate Jekyll site living in [`site/`](../site/) at the repository root.
 
 ## Quick start
@@ -50,8 +50,8 @@ enabled. Broken links fail the build.
 Jekyll primary webpage ([`site/`](../site/)), merges the Docusaurus build under
 `/docs/` of the Jekyll build, and publishes the combined artifact to GitHub
 Pages on every push to `main` touching `site/**` or `website/**`. Published
-URLs: `https://<user>.github.io/R2K16/` (Jekyll) and
-`https://<user>.github.io/R2K16/docs/` (these docs).
+URLs: `https://pato.is-a.dev/R2K16/` (Jekyll) and
+`https://pato.is-a.dev/R2K16/docs/` (these docs).
 
 See `docs/development/docs-site.md` in the built site for the full maintenance
 guide.

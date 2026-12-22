@@ -4,7 +4,7 @@ sidebar_position: 6
 
 # Maintaining the docs site
 
-The published site at `https://havaianasdestruido.github.io/R2K16/` has two parts:
+The published site at `https://pato.is-a.dev/R2K16/` has two parts:
 
 - **The primary webpage** (at `/R2K16/`) — a [Jekyll](https://jekyllrb.com/) site
   living in **`site/`** at the repository root.
@@ -176,8 +176,34 @@ To enable it:
 
 Published URLs:
 
-- Primary webpage: `https://<user>.github.io/R2K16/`
-- Docs: `https://<user>.github.io/R2K16/docs/`
+- Primary webpage: `https://pato.is-a.dev/R2K16/`
+- Docs: `https://pato.is-a.dev/R2K16/docs/`
+
+### Custom domain & canonical URLs
+
+`pato.is-a.dev` is the custom domain of the **user site**
+(`havaianasdestruido.github.io` repo, whose root is `https://pato.is-a.dev/`).
+This project site inherits that domain under the `/R2K16/` path — GitHub Pages
+reports its URL as `https://pato.is-a.dev/R2K16/`, and the `*.github.io` URL
+redirects there. Therefore:
+
+- **Do not add a `CNAME` file to this repository** and do not set a custom
+  domain on this repo in Settings → Pages: the domain already belongs to the
+  user site, and claiming it here would break both sites.
+- The canonical host is configured in exactly two places, and they must agree:
+  `url: "https://pato.is-a.dev"` in `site/_config.yml` (Jekyll `absolute_url`
+  → `<link rel="canonical">`, `og:url` and `sitemap.xml`) and
+  `url: 'https://pato.is-a.dev'` in `website/docusaurus.config.js` (Docusaurus
+  canonicals, `og:url` and `sitemap.xml`). The `/R2K16/` path prefix stays in
+  Jekyll's `baseurl` and Docusaurus's `baseUrl`. Docusaurus also sets
+  `trailingSlash: true`: GitHub Pages serves directories at the
+  trailing-slash URL (it redirects `/docs/.../prerequisites` to
+  `/docs/.../prerequisites/`), so canonicals must use that form too —
+  otherwise they point at a redirecting URL and Search Console reports
+  canonical/alternate-page mismatches.
+- If the domain ever changes, update those two `url` values (and the
+  hardcoded Homepage links in `docusaurus.config.js`), then check the built
+  HTML/`sitemap.xml` for the old host before merging.
 
 For other hosts (Netlify, Vercel, plain nginx), build with the right base URL:
 

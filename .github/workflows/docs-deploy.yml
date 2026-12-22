@@ -1,7 +1,11 @@
 # Builds and deploys the R2K16 GitHub Pages site:
 #
-#   https://havaianasdestruido.github.io/R2K16/        <- primary webpage (Jekyll, site/)
-#   https://havaianasdestruido.github.io/R2K16/docs/   <- documentation (Docusaurus, website/)
+#   https://pato.is-a.dev/R2K16/        <- primary webpage (Jekyll, site/)
+#   https://pato.is-a.dev/R2K16/docs/   <- documentation (Docusaurus, website/)
+#
+# pato.is-a.dev is the custom domain of the user site; this project site is
+# served under /R2K16/ on it, so canonical URLs use that host + path prefix
+# (site/_config.yml `url`, website/docusaurus.config.js `url`).
 #
 # The documentation is generated from the codebase using Python scripts in scripts/docgen/
 # to automatically detect and document newly added functions, test cases, and platform variants.
@@ -105,6 +109,10 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" _site
           mkdir -p _site/docs
           cp -a website/build/. _site/docs/
+          # The Jekyll root 404.html is the custom 404 GitHub Pages serves.
+          # Drop Docusaurus's copy: it is unreachable as an error page here and,
+          # with trailingSlash: true, carries a bogus /docs/404.html/ canonical.
+          rm -f _site/docs/404.html
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
