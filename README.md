@@ -12,7 +12,7 @@ This is a MODDED fork of Roblox from 2016 with its source code. The base used is
 
 ## Documentation
 
-The project website is published to GitHub Pages at <https://havaianasdestruido.github.io/R2K16/>:
+The project website is published to GitHub Pages at <https://pato.is-a.dev/R2K16/>:
 
 - **Primary webpage** (`/R2K16/`) — built with [Jekyll](https://jekyllrb.com/) from the [`site/`](site/) folder.
 - **Docs** (`/R2K16/docs/`) — built with [Docusaurus](https://docusaurus.io/) from the [`website/`](website/) folder. It covers the engine architecture, every module in the repository, build guides and reference material.

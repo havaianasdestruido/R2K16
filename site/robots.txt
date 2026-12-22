@@ -1,0 +1,9 @@
+# R2K16 — served at https://pato.is-a.dev/R2K16/robots.txt
+# (Crawlers read the host-wide robots.txt at https://pato.is-a.dev/robots.txt,
+# which belongs to the user site; the Sitemap lines here document this
+# project's sitemaps and are still picked up by some tools.)
+User-agent: *
+Allow: /R2K16/
+
+Sitemap: https://pato.is-a.dev/R2K16/sitemap.xml
+Sitemap: https://pato.is-a.dev/R2K16/docs/sitemap.xml
