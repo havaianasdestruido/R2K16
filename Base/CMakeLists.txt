@@ -27,9 +27,11 @@ elseif(APPLE)
 elseif(RBX_LINUX)
   list(APPEND HEADERS include/rbx/Linux/SystemUtilLinux.h)
   list(APPEND HEADERS include/rbx/Linux/XdgPathsLinux.h)
+  list(APPEND HEADERS include/rbx/Linux/SettingsLinux.h)
 
   list(APPEND SOURCES rbx/Linux/SystemUtil.cpp)
   list(APPEND SOURCES rbx/Linux/XdgPaths.cpp)
+  list(APPEND SOURCES rbx/Linux/Settings.cpp)
 endif(ANDROID)
 
 list(APPEND HEADERS include/HardwareInfo.h)
