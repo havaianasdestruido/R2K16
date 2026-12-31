@@ -46,6 +46,15 @@ complete Linux rendering/OS support, packages shipped.
   rewrite is not done. Prefer the distro/system version on Linux within
   that rule, and keep the vendored versions working elsewhere.
 
+- **Per-platform priority differs.** Linux has no official support, so
+  **stability comes first there, performance later**: a Linux build that
+  configures, compiles and runs correctly beats a fast one that breaks.
+  Windows already has official native support and macOS already builds
+  through Xcode, so on those two **performance is the primary concern**
+  (stability still counts, it is just not the driver). A patch that trades
+  Windows/macOS performance for Linux convenience needs a strong reason
+  written in the commit.
+
 ## Where we start (audited 2026-12-31, from `main` @ `026d2bcb`)
 
 - Root `CMakeLists.txt` is an Android/iOS build wearing a UNIX costume:
