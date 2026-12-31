@@ -155,7 +155,8 @@ if(UNIX)
     # because imported targets are directory-scoped: a target found only
     # inside a subdirectory would not be visible to this link line.
     set(RBX_LINUX_LINK_LIBRARIES
-      ${RBX_BOOST_LINK_LIBRARIES})
+      ${RBX_BOOST_LINK_LIBRARIES}
+      ${RBX_OPENSSL_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
