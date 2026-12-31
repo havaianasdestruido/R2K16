@@ -86,11 +86,18 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
   # libwayland calls (the shell owns the Display/wl_display and the
   # wl_egl_window, see GL/ContextGLLinux.h), so those dependencies belong
   # to the Phase 50 shell target, not GfxCore.
-  # Prefer the imported targets from FindOpenGL; fall back to plain library
-  # names if the root project has not found OpenGL yet (the F1 root-level
-  # dependency wiring may also link these - duplicate -lEGL/-lGL on the
-  # final link line is harmless).
-  find_package(OpenGL QUIET COMPONENTS EGL GL)
+  # Prefer the imported targets from FindOpenGL; fall back to plain
+  # library names on a system without the EGL development files. The
+  # root CMakeLists now finds OpenGL (no components) in the root
+  # scope, so OpenGL::GL is already visible here; this find only has
+  # to add the EGL component for OpenGL::EGL. Do not ask for a GL
+  # component: FindOpenGL has no such component (EGL/GLX/OpenGL are
+  # the components), and requesting it made OpenGL_FOUND false and
+  # kept the imported targets from being created, so this block
+  # always fell back to plain EGL/GL names. Duplicate GL on the final
+  # link line (root RBX_OPENGL_LINK_LIBRARIES plus this PUBLIC link)
+  # is deduplicated by CMake.
+  find_package(OpenGL QUIET COMPONENTS EGL)
   if(TARGET OpenGL::EGL AND TARGET OpenGL::GL)
     target_link_libraries(GfxCore PUBLIC OpenGL::EGL OpenGL::GL)
   else()
