@@ -16,10 +16,13 @@
 #include "FastLog.h"
 #include "rbx/RbxDbgInfo.h"
 
-#define FMOD_DEFAULT_CHANNEL_PRIORITY  128
-#define FMOD_LONG_SOUND_CHANNEL_PRIORITY FMOD_DEFAULT_CHANNEL_PRIORITY - 16
+// Channel priority for long sounds is a backend detail now
+// (SoundBackend::Channel::setLongSoundPriority); FMOD keeps the
+// historical 128 / 128-16 values inside SoundBackendFmod.cpp.
 
 
+// Log group name kept as FMOD for existing log configuration;
+// it now carries sound-backend errors on every backend.
 LOGGROUP(FMOD)
 LOGGROUP(Sound)
 DYNAMIC_LOGGROUP(SoundTiming)
@@ -119,7 +122,7 @@ SoundChannel::SoundChannel()
 	:looped(false)
 	,is3D(false)
 	,playOnRemove(false)
-	,fmod_channel(NULL)
+	,backendChannel(NULL)
 	,part(NULL)
 	,volume(0.5)
 	,pitch(1)
@@ -139,9 +142,9 @@ SoundChannel::SoundChannel()
 
 SoundChannel::~SoundChannel()
 {
-	FASTLOG3(DFLog::SoundTrace, "SoundChannel::~SoundChannel(%p, %p, %p)", this, fmod_channel, sound.get());
+	FASTLOG3(DFLog::SoundTrace, "SoundChannel::~SoundChannel(%p, %p, %p)", this, backendChannel, sound.get());
     releaseChannel();
-	RBXASSERT(fmod_channel==NULL);
+	RBXASSERT(backendChannel==NULL);
 	RBXASSERT(!sound);
 }
 
@@ -149,16 +152,21 @@ SoundChannel::~SoundChannel()
 void SoundChannel::releaseChannel()
 {
     clearEffects();
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::releaseChannel(%p, %p)", this, fmod_channel);
-	if (fmod_channel)
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::releaseChannel(%p, %p)", this, backendChannel);
+	if (backendChannel)
 	{
 #ifdef _DEBUG
-		SoundChannel* oldSound;
-		SoundService::checkResultNoThrow(fmod_channel->getUserData(reinterpret_cast<void**>(&oldSound)), "getUserData", this, fmod_channel);
+		SoundChannel* oldSound = NULL;
+		SoundService::checkBackendResultNoThrow(backendChannel->getUserData(reinterpret_cast<void**>(&oldSound)), "getUserData", this, backendChannel, backendChannel->lastError());
 		RBXASSERT(oldSound==0 || oldSound==this);
 #endif
-            SoundService::checkResultNoThrow(fmod_channel->setUserData(reinterpret_cast<void*>(NULL)), "setUserData release", this, fmod_channel);
-		fmod_channel = NULL;
+            SoundService::checkBackendResultNoThrow(backendChannel->setUserData(reinterpret_cast<void*>(NULL)), "setUserData release", this, backendChannel, backendChannel->lastError());
+		// The wrapper is owned here. Deleting it detaches from the
+		// backend voice (FMOD: the voice finishes without us, as
+		// before; OpenAL: the source is stopped and deleted, since
+		// it cannot outlive its owner).
+		delete backendChannel;
+		backendChannel = NULL;
 	}
 	if (sound)
 	{
@@ -166,15 +174,16 @@ void SoundChannel::releaseChannel()
 	}
 }
 
-// FMOD DSPs belong to the current playback channel, not to the asset.  Keep
-// them until the next rebuild or teardown if FMOD ends a channel on its callback thread.
+// Backend effects belong to the current playback channel, not to the
+// asset. Keep them until the next rebuild or teardown if the backend
+// ends a channel on its callback thread.
 void SoundChannel::clearEffects()
 {
     shared_ptr<const Instances> children = getChildren().read();
     if (!children) return;
     for (Instances::const_iterator it = children->begin(); it != children->end(); ++it)
         if (SoundEffect* effect = Instance::fastDynamicCast<SoundEffect>(it->get()))
-            effect->detach(invalidChannel ? NULL : fmod_channel);
+            effect->detach(invalidChannel ? NULL : backendChannel);
 }
 
 static bool effectPriorityLess(const SoundEffect* a, const SoundEffect* b)
@@ -185,7 +194,7 @@ static bool effectPriorityLess(const SoundEffect* a, const SoundEffect* b)
 void SoundChannel::rebuildEffects()
 {
     clearEffects();
-    if (!fmod_channel || invalidChannel) return;
+    if (!backendChannel || invalidChannel) return;
     SoundService* service = ServiceProvider::find<SoundService>(this);
     if (!service || !service->enabled() || !service->system) return;
     shared_ptr<const Instances> children = getChildren().read();
@@ -197,7 +206,7 @@ void SoundChannel::rebuildEffects()
     // Inserting at the head reverses the sequence: higher priorities run first.
     std::stable_sort(effects.begin(), effects.end(), effectPriorityLess);
     for (std::vector<SoundEffect*>::iterator it = effects.begin(); it != effects.end(); ++it)
-        (*it)->attach(service->system.get(), fmod_channel);
+        (*it)->attach(service->system.get(), backendChannel);
 }
 
 void SoundChannel::onChildAdded(Instance* child)
@@ -211,7 +220,7 @@ void SoundChannel::onChildRemoved(Instance* child)
     Super::onChildRemoved(child);
     if (SoundEffect* effect = Instance::fastDynamicCast<SoundEffect>(child))
     {
-        effect->detach(invalidChannel ? NULL : fmod_channel);
+        effect->detach(invalidChannel ? NULL : backendChannel);
         rebuildEffects();
     }
 }
@@ -225,9 +234,17 @@ bool SoundChannel::askSetParent(const Instance* instance) const
 
 void SoundChannel::updateListenState(const Time::Interval& timeSinceLastStep)
 {
-	if (fmod_channel)
+	// Backends without an ended callback (OpenAL) report the end
+	// here, on the job thread; FMOD's pollEnded() is always false
+	// because its callback already ran onChannelEnd.
+	if (backendChannel && backendChannel->pollEnded())
 	{
-		update3D(fmod_channel);
+		onChannelEnd(backendChannel);
+	}
+
+	if (backendChannel)
+	{
+		update3D(backendChannel);
 	}
 
 	if (controlledByAndIsServer() && (timeSinceLastStep.msec() > 0))
@@ -263,10 +280,10 @@ void SoundChannel::updateListenState(const Time::Interval& timeSinceLastStep)
 			}
 		}
 	}
-	else if (!controlledByAndIsServer() && fmod_channel && getLooped() && isPlaying())
+	else if (!controlledByAndIsServer() && backendChannel && getLooped() && isPlaying())
 	{
 		unsigned currentPosMs = 0;
-		fmod_channel->getPosition(&currentPosMs,FMOD_TIMEUNIT_MS);
+		backendChannel->getPositionMs(currentPosMs);
 
 		if (currentPosMs < lastSoundPositionMsec)
 		{
@@ -432,9 +449,9 @@ void SoundChannel::onSoundLoaded(const Instance *context, bool shouldPlayOnLoad)
 
 bool SoundChannel::isPaused() const
 {
-    FASTLOG2(DFLog::SoundTrace, "SoundChannel::isPaused(%p, %p)", this, fmod_channel);
+    FASTLOG2(DFLog::SoundTrace, "SoundChannel::isPaused(%p, %p)", this, backendChannel);
 
-	if (!fmod_channel)
+	if (!backendChannel)
 	{
         return playCount <= 0;
 	}
@@ -442,11 +459,10 @@ bool SoundChannel::isPaused() const
 	bool paused = true;
 	if (!invalidChannel)
 	{
-		FMOD_RESULT fmodResult = fmod_channel->getPaused(&paused);
-		if (FMOD_OK != fmodResult)
+		if (!backendChannel->getPaused(paused))
 		{
 			invalidChannel = true;
-			SoundService::checkResultNoThrow(fmodResult, "getPaused", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(false, "getPaused", this, backendChannel, backendChannel->lastError());
 			paused = true;
 		}
         FASTLOG2(DFLog::SoundTrace, "Returning SoundChannel::isPaused(%p) = %d", this, paused);
@@ -457,8 +473,8 @@ bool SoundChannel::isPaused() const
 
 bool SoundChannel::isPlaying() const
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::isPlaying(%p, %p)", this, fmod_channel);
-	if (!fmod_channel)
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::isPlaying(%p, %p)", this, backendChannel);
+	if (!backendChannel)
 	{
 		if (RBX::Network::Players::clientIsPresent(this, false))
 		{
@@ -472,20 +488,17 @@ bool SoundChannel::isPlaying() const
 	bool paused = false;
 	if (!invalidChannel)
 	{
-		FMOD_RESULT fmodResult = fmod_channel->isPlaying(&playing);
-
-		if (FMOD_OK != fmodResult)
+		if (!backendChannel->isPlaying(playing))
 		{
 			invalidChannel = true;
-			SoundService::checkResultNoThrow(fmodResult, "isPlaying", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(false, "isPlaying", this, backendChannel, backendChannel->lastError());
 			playing = false;
 		}
 
-		fmodResult = fmod_channel->getPaused(&paused);
-		if (FMOD_OK != fmodResult)
+		if (!backendChannel->getPaused(paused))
 		{
 			invalidChannel = true;
-			SoundService::checkResultNoThrow(fmodResult, "isPlaying", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(false, "isPlaying", this, backendChannel, backendChannel->lastError());
 			playing = false;
 		}
 
@@ -565,16 +578,15 @@ float SoundChannel::getVolume() const
 
 double SoundChannel::getSoundLength() const
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::getSoundLength(%p, %p)", this, fmod_channel);
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::getSoundLength(%p, %p)", this, backendChannel);
 
 	unsigned length = 0;
-	FMOD::Sound* fmod_sound = sound ? sound->tryLoad(this) : NULL;
-	if (fmod_sound)
+	SoundBackend::Buffer* backendBuffer = sound ? sound->tryLoad(this) : NULL;
+	if (backendBuffer)
 	{
-		FMOD_RESULT fmodResult = fmod_sound->getLength(&length, FMOD_TIMEUNIT_MS);
-		if (FMOD_OK != fmodResult)
+		if (!backendBuffer->lengthMs(length))
 		{
-			SoundService::checkResultNoThrow(fmodResult, "getLength", this, fmod_sound);
+			SoundService::checkBackendResultNoThrow(false, "getLength", this, backendBuffer, backendBuffer->lastError());
 			length = 0;
 		}
 	}
@@ -583,22 +595,21 @@ double SoundChannel::getSoundLength() const
 
 double SoundChannel::getSoundPosition() const
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::getSoundPosition(%p, %p)", this, fmod_channel);
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::getSoundPosition(%p, %p)", this, backendChannel);
 	double position = 0.0;
 
-	// server emulates sound position, has no actual fmod channels
+	// server emulates sound position, has no actual backend channels
 	if (controlledByAndIsServer())
 	{
 		position = soundPositionSeconds;
 	}
-	else
+	else if (backendChannel)
 	{
 		unsigned positionMs = 0;
-		FMOD_RESULT fmodResult = fmod_channel->getPosition(&positionMs, FMOD_TIMEUNIT_MS);
-		if (FMOD_OK != fmodResult)
+		if (!backendChannel->getPositionMs(positionMs))
 		{
 			invalidChannel = true;
-			SoundService::checkResultNoThrow(fmodResult, "getPosition", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(false, "getPosition", this, backendChannel, backendChannel->lastError());
 			position = 0;
 		}
 		else
@@ -635,13 +646,13 @@ void SoundChannel::setSoundPositionLua(double value)
 	setSoundPosition(value, true);
 }
 
-// Set our sound position, but if the value passed in is the same as soundPositionMillisecs, then try to set FMOD's
+// Set our sound position, but if the value passed in is the same as soundPositionMillisecs, then try to set the backend's
 // position without replicating the value back to everyone else.  See SoundChannel::playSound for usage of this
 // latter feature.
 void SoundChannel::setSoundPosition(double value, bool setFromLua)
 {
-	FASTLOG3(DFLog::SoundTrace, "SoundChannel::setSoundPosition(%p, %p, %d)", this, fmod_channel, (int)value);
-	if (fmod_channel)
+	FASTLOG3(DFLog::SoundTrace, "SoundChannel::setSoundPosition(%p, %p, %d)", this, backendChannel, (int)value);
+	if (backendChannel)
 	{
 		double oldPosition = getSoundPosition();
 		double soundLength = getSoundLength();
@@ -649,7 +660,7 @@ void SoundChannel::setSoundPosition(double value, bool setFromLua)
 		if (oldPosition != newPosition)
 		{
 			FASTLOG1F(FLog::Sound, "Setting sound position on channel to %f", newPosition);
-			SoundService::checkResultNoThrow(fmod_channel->setPosition((newPosition * 1000.0), FMOD_TIMEUNIT_MS), "setPosition", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(backendChannel->setPositionMs(static_cast<unsigned int>(newPosition * 1000.0)), "setPosition", this, backendChannel, backendChannel->lastError());
 		}
 	}
 
@@ -692,9 +703,9 @@ void SoundChannel::setVolume(float value)
 	{
 		volume = value;
 
-		if (fmod_channel)
+		if (backendChannel)
 		{
-			SoundService::checkResultNoThrow(fmod_channel->setVolume(value), "setVolume", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(backendChannel->setVolume(value), "setVolume", this, backendChannel, backendChannel->lastError());
 		}
 
 		raiseChanged(sound_desc_Volume);
@@ -717,9 +728,9 @@ void SoundChannel::setPitch(float value)
 	{
 		pitch = value;
 
-		if (fmod_channel)
+		if (backendChannel)
 		{
-			SoundService::checkResultNoThrow(fmod_channel->setFrequency(pitch * defaultFrequency), "setFrequency", this, fmod_channel);
+			SoundService::checkBackendResultNoThrow(backendChannel->setFrequencyHz(pitch * defaultFrequency), "setFrequency", this, backendChannel, backendChannel->lastError());
 		}
 
 		raiseChanged(sound_desc_Pitch);
@@ -792,15 +803,10 @@ bool SoundChannel::getLooped() const
 
 void SoundChannel::updateLooped()
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::updateLooped(%p, %p)", this, fmod_channel);
-	if (fmod_channel)
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::updateLooped(%p, %p)", this, backendChannel);
+	if (backendChannel)
 	{
-		FMOD_MODE mode;
-		SoundService::checkResultNoThrow(fmod_channel->getMode(&mode), "getMode", this, fmod_channel);
-		mode |= (getLooped() ? FMOD_LOOP_NORMAL : FMOD_LOOP_OFF);
-		mode &= (getLooped() ? ~FMOD_LOOP_OFF : ~FMOD_LOOP_NORMAL);
-		SoundService::checkResultNoThrow(fmod_channel->setMode(mode), "setMode", this, fmod_channel);
-		SoundService::checkResultNoThrow(fmod_channel->setLoopCount(getLooped() ? -1 : 0), "setLoopCount", this, fmod_channel);
+		SoundService::checkBackendResultNoThrow(backendChannel->setLooping(getLooped()), "setLooping", this, backendChannel, backendChannel->lastError());
 
 		if (FInt::MinSecondLengthForLongSoundChannel > 0)
 		{
@@ -808,7 +814,10 @@ void SoundChannel::updateLooped()
 
 			if (FInt::MinSecondLengthForLongSoundChannel <= getSoundLength())
 			{
-				SoundService::checkResult(fmod_channel->setPriority(FMOD_LONG_SOUND_CHANNEL_PRIORITY), "setPriority", this, fmod_channel);
+				// NoThrow (was checkResult): backends without a
+				// priority model (OpenAL) fail this loudly in the
+				// log, but the sound must still play looped.
+				SoundService::checkBackendResultNoThrow(backendChannel->setLongSoundPriority(true), "setPriority", this, backendChannel, backendChannel->lastError());
 			}
 		}
 	}
@@ -870,7 +879,7 @@ void SoundChannel::setPlayCount(int value)
 }
 
 
-void SoundChannel::update3D(FMOD::Channel* channel)
+void SoundChannel::update3D(SoundBackend::Channel* channel)
 {
 	if (is3D && part)
 	{
@@ -878,32 +887,29 @@ void SoundChannel::update3D(FMOD::Channel* channel)
 		{
 			channel->set3DMinMaxDistance(minDistance, maxDistance);
 		}
-		if (DFFlag::RollOffModeEnabled) 
+		if (DFFlag::RollOffModeEnabled)
 		{
-			if (rollOff == Inverse)
-			{
-				channel->setMode(FMOD_3D_INVERSEROLLOFF);
-			} 
-			else if (rollOff == Linear) 
-			{
-				channel->setMode(FMOD_3D_LINEARROLLOFF);
-			}
+			channel->setLinearRolloff(rollOff == Linear);
 		}
-		FMOD_VECTOR pos;
+		SoundBackend::Vec3 pos;
 		if (SoundService::convert(part->getCoordinateFrame().translation, pos))
 		{
-			FMOD_VECTOR vel;
-			
+			SoundBackend::Vec3 vel;
+
 			if (SoundService::convert(part->getLinearVelocity(), vel))
 			{
-				FMOD_RESULT fmodResult = channel->set3DAttributes(&pos, &vel);
-				if (FMOD_OK != fmodResult) // don't overlog during traces
+				if (!channel->set3DAttributes(pos, vel)) // don't overlog during traces
 				{
-					SoundService::checkResultNoThrow(fmodResult, "set3DAttributes", this, channel);
+					SoundService::checkBackendResultNoThrow(false, "set3DAttributes", this, channel, channel->lastError());
 				}
 			}
 		}
 	}
+}
+
+bool SoundChannel::doBackendChannelAddressesMatch(const SoundBackend::Channel *channel) const
+{
+	return backendChannel != NULL && backendChannel == channel;
 }
 
 void SoundChannel::soundEnded(weak_ptr<SoundChannel> channelWeak, std::string soundId)
@@ -914,59 +920,43 @@ void SoundChannel::soundEnded(weak_ptr<SoundChannel> channelWeak, std::string so
 	}
 }
 
-void SoundChannel::onChannelEnd(const FMOD_CHANNEL *channel) 
+void SoundChannel::onChannelEnd(const SoundBackend::Channel *channel)
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::onChannelEnd(%p, %p)", this, fmod_channel);
-	if (fmod_channel && reinterpret_cast<const void*>(channel) == reinterpret_cast<const void*>(fmod_channel))
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::onChannelEnd(%p, %p)", this, backendChannel);
+	if (backendChannel && channel == backendChannel)
 	{
-		FASTLOG2(FLog::Sound, "Sound ended for channel = %p, fmod_channel = %p", this, fmod_channel);
+		FASTLOG2(FLog::Sound, "Sound ended for channel = %p, backendChannel = %p", this, backendChannel);
 		FASTLOGS(FLog::Sound, "Sound ended for soundId = %s", getSoundId().c_str());
 
-		SoundService::checkResultNoThrow(fmod_channel->setUserData(reinterpret_cast<void*>(NULL)), "setUserData onChannelEnd", this, fmod_channel);
-		fmod_channel = NULL;
+		SoundService::checkBackendResultNoThrow(backendChannel->setUserData(reinterpret_cast<void*>(NULL)), "setUserData onChannelEnd", this, backendChannel, backendChannel->lastError());
+		// Owned here; deleting detaches the backend callback
+		// plumbing so it cannot fire twice for this voice.
+		delete backendChannel;
+		backendChannel = NULL;
 
 		if (sound)
 		{
 			sound->unacquire();
-				if (DataModel* dm = RBX::DataModel::get(this)) 
+				if (DataModel* dm = RBX::DataModel::get(this))
 				{
 					dm->submitTask(boost::bind(&SoundChannel::soundEnded, shared_from(this), getSoundId().toString()), RBX::DataModelJob::Write);
 				}
 			}
 		}
-	}
-
-FMOD_RESULT F_CALLBACK callbackChannelEnd(FMOD_CHANNELCONTROL *channelControl, FMOD_CHANNELCONTROL_TYPE type, FMOD_CHANNELCONTROL_CALLBACK_TYPE callbacktype, void *commanddata1, void *commanddata2)
-{
-	FMOD_RESULT fmodResult = FMOD_OK;
-
-	if(type == FMOD_CHANNELCONTROL_CHANNEL)
-	{
-		//Channel specific functions here
-		FMOD_CHANNEL* channel = (FMOD_CHANNEL *)channelControl;
-		if (callbacktype==FMOD_CHANNELCONTROL_CALLBACK_END)
-	{
-		// TODO: For some reason not all channels call this function... I have no idea why.  The result is that we have some sound "leaks" reported by getSoundStats()
-		RBX::Soundscape::SoundChannel* sound;
-		FMOD_RESULT fmodResult = FMOD_Channel_GetUserData(channel, reinterpret_cast<void**>(&sound));
-		SoundService::checkResultNoThrow(fmodResult, "FMOD_Channel_GetUserData", NULL, channel);
-		if (FMOD_OK == fmodResult && sound)
-        {
-                sound->onChannelEnd(channel);
-            }
-	}
-	}
-	else
-	{
-		// ChannelGroup specific functions here
-		// FMOD::ChannelGroup *group = (FMOD::ChannelGroup *)channelControl;
-		// do we need to handle channel groups?
-	
-	}
-	
-	
-	return fmodResult;
 }
+
+namespace {
+// Backend ended callback (FMOD thread; OpenAL stores it and reports
+// the end through pollEnded instead). userData is the SoundChannel
+// set in playSound.
+void callbackChannelEnd(void* userData, SoundBackend::Channel* channel)
+{
+	if (SoundChannel* sound = static_cast<SoundChannel*>(userData))
+	{
+		sound->onChannelEnd(channel);
+	}
+}
+} // namespace
 
 void SoundChannel::playSound(bool isResuming)
 {
@@ -1024,7 +1014,7 @@ bool SoundChannel::isHeardLocally(const Instance* context) const
 
 void SoundChannel::playSound(const Instance* context, bool isResuming)
 {
-	FASTLOG4(DFLog::SoundTrace, "SoundChannel::playSound(%p, %p, %p, %d)", this, context, fmod_channel, soundDisabled);
+	FASTLOG4(DFLog::SoundTrace, "SoundChannel::playSound(%p, %p, %p, %d)", this, context, backendChannel, soundDisabled);
 	if (!soundDisabled)
 	{
 		try
@@ -1037,12 +1027,12 @@ void SoundChannel::playSound(const Instance* context, bool isResuming)
 				return;
 			}
 
-			if (fmod_channel && getLooped() && isPlaying())
+			if (backendChannel && getLooped() && isPlaying())
 			{
-				update3D(fmod_channel);
+				update3D(backendChannel);
 
 				FASTLOG1(FLog::Sound, "Playing a looped sound on %p.", this);
-				SoundService::checkResult(fmod_channel->setPaused(false), "setPaused play existing", this, fmod_channel);
+				SoundService::checkBackendResult(backendChannel->setPaused(false), "setPaused play existing", this, backendChannel, backendChannel->lastError());
 			}
 			else
 			{
@@ -1068,23 +1058,23 @@ void SoundChannel::playSound(const Instance* context, bool isResuming)
 							return;
 						}
 
-						if (fmod_channel)
+						if (backendChannel)
 						{
-							update3D(fmod_channel);
+							update3D(backendChannel);
 
 							if (isResuming)
 							{
-								if ( FMOD_OK == fmod_channel->setPaused(false) )
+								if ( backendChannel->setPaused(false) )
 								{
 									return;
 								}
 							}
 							else
 							{
-								if (FMOD_OK == fmod_channel->setPosition(0, FMOD_TIMEUNIT_MS))
+								if (backendChannel->setPositionMs(0))
 								{
 									setSoundPosition(0);
-									if ( FMOD_OK == fmod_channel->setPaused(false) )
+									if ( backendChannel->setPaused(false) )
 									{
 										return;
 									}
@@ -1095,9 +1085,9 @@ void SoundChannel::playSound(const Instance* context, bool isResuming)
 							
 						sound = soundService->loadSound(getSoundId(), is3D);
 						sound->acquire();
-						FMOD::Sound* fmod_sound = sound->tryLoad(context);
-						RBXASSERT(fmod_sound);
-						if (!fmod_sound)
+						SoundBackend::Buffer* backendBuffer = sound->tryLoad(context);
+						RBXASSERT(backendBuffer);
+						if (!backendBuffer)
 						{
                             FASTLOGS(FLog::Sound, "SoundId %s return no data.", getSoundId().c_str());
 							return;
@@ -1110,48 +1100,53 @@ void SoundChannel::playSound(const Instance* context, bool isResuming)
 							FASTLOGS(FLog::Sound, "SoundChannel %s", ss.str().c_str());
 						}
 
-						// Dispose DSPs from a previous, possibly ended channel before replacing it.
+						// Dispose effects from a previous, possibly ended channel before replacing it.
 						clearEffects();
-						FMOD_RESULT fmodResult = soundService->system->playSound(fmod_sound, NULL, true, &fmod_channel);
-						if (FMOD_OK != fmodResult)
+						// The previous voice wrapper is owned here;
+						// deleting it detaches/stops that voice
+						// before the new one replaces it (the old
+						// code simply overwrote the FMOD pointer).
+						delete backendChannel;
+						backendChannel = NULL;
+						if (!soundService->system->play(backendBuffer, true, &backendChannel))
 						{
 							FASTLOGS(FLog::Sound, "Failed to play soundId = %s", getSoundId().c_str());
-							SoundService::checkResult(fmodResult, "playSound", this, soundService->system.get());
+							SoundService::checkBackendResult(false, "playSound", this, soundService->system.get(), soundService->system->lastError());
 							return;
 						}
 
-						FASTLOG2(DFLog::SoundTrace, "SoundChannel %p has new fmod_channel %p", this, fmod_channel);
+						FASTLOG2(DFLog::SoundTrace, "SoundChannel %p has new backendChannel %p", this, backendChannel);
 						invalidChannel = false;
 
 						updateLooped();
 
-						SoundService::checkResult(fmod_sound->getDefaults(&defaultFrequency, NULL), "getDefaults play", this, fmod_sound);
+						SoundService::checkBackendResult(backendBuffer->defaultFrequency(defaultFrequency), "getDefaults play", this, backendBuffer, backendBuffer->lastError());
 						if (pitch != 1)
 						{
-							SoundService::checkResult(fmod_channel->setFrequency(pitch * defaultFrequency), "setFrequency play", this, fmod_channel);
+							SoundService::checkBackendResult(backendChannel->setFrequencyHz(pitch * defaultFrequency), "setFrequency play", this, backendChannel, backendChannel->lastError());
 						}
 
-						// Wire up callbacks
-						SoundService::checkResult(fmod_channel->setUserData(reinterpret_cast<void*>(this)), "setUserData play", this, fmod_channel);
-						SoundService::checkResult(fmod_channel->setCallback(&callbackChannelEnd), "setCallback play", this, fmod_channel);
-
-						// add to master group (for master volume control)
-						fmod_channel->setChannelGroup(soundService->getMasterChannel());
+						// Wire up callbacks. Master volume/mute
+						// routing is inside the backend play()
+						// (FMOD master channel group / OpenAL
+						// listener gain).
+						SoundService::checkBackendResult(backendChannel->setUserData(reinterpret_cast<void*>(this)), "setUserData play", this, backendChannel, backendChannel->lastError());
+						SoundService::checkBackendResult(backendChannel->setEndedCallback(&callbackChannelEnd), "setCallback play", this, backendChannel, backendChannel->lastError());
 
 						FASTLOG1F(DFLog::SoundTrace, "Volume is %f", volume);
-						SoundService::checkResult(fmod_channel->setVolume(volume), "setVolume play", this, fmod_channel);
+						SoundService::checkBackendResult(backendChannel->setVolume(volume), "setVolume play", this, backendChannel, backendChannel->lastError());
 
 						// make sure our channel is in sync with our sound position data
 						setSoundPosition(soundPositionSeconds);
 
 						// make sure sound is in right position for volume
-						update3D(fmod_channel);
+						update3D(backendChannel);
 
 						// Attach effects while the new channel is still paused.
 						rebuildEffects();
 
 						// Now we are ready to play!
-						SoundService::checkResult(fmod_channel->setPaused(false), "setPaused play", this, fmod_channel);
+						SoundService::checkBackendResult(backendChannel->setPaused(false), "setPaused play", this, backendChannel, backendChannel->lastError());
 					}
 				}
 			}
@@ -1203,23 +1198,23 @@ void SoundChannel::play()
 
 void SoundChannel::pauseLocal()
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::pauseLocal(%p, %p)", this, fmod_channel);
-	if (fmod_channel)
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::pauseLocal(%p, %p)", this, backendChannel);
+	if (backendChannel)
 	{
 		bool currentlyPaused = false;
-		fmod_channel->getPaused(&currentlyPaused);
+		backendChannel->getPaused(currentlyPaused);
 		if (!currentlyPaused)
 		{
 			soundPausedSignal(getSoundId().toString());
 		}
 
-		SoundService::checkResultNoThrow(fmod_channel->setPaused(true), "setPaused", this, fmod_channel);
+		SoundService::checkBackendResultNoThrow(backendChannel->setPaused(true), "setPaused", this, backendChannel, backendChannel->lastError());
 	}
 }
 
 void SoundChannel::pause()
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::pause(%p, %p)", this, fmod_channel);
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::pause(%p, %p)", this, backendChannel);
 	pauseLocal();
 
 	if (0 != reqPlayCount)
@@ -1236,20 +1231,21 @@ bool SoundChannel::controlledByAndIsServer() const
 
 void SoundChannel::stop()
 {
-	FASTLOG2(DFLog::SoundTrace, "SoundChannel::stop(%p, %p)", this, fmod_channel);
+	FASTLOG2(DFLog::SoundTrace, "SoundChannel::stop(%p, %p)", this, backendChannel);
 	clearEffects();
-	if (fmod_channel)
+	if (backendChannel)
 	{
 		bool currentlyPaused = false;
-		fmod_channel->getPaused(&currentlyPaused);
+		backendChannel->getPaused(currentlyPaused);
 		if (!currentlyPaused)
 		{
 			soundStoppedSignal(getSoundId().toString());
 		}
 		
-		SoundService::checkResultNoThrow(fmod_channel->setUserData(reinterpret_cast<void*>(NULL)), "setUserData", this, fmod_channel);
-		SoundService::checkResultNoThrow(fmod_channel->stop(), "stop", this, fmod_channel);
-		fmod_channel = NULL;
+		SoundService::checkBackendResultNoThrow(backendChannel->setUserData(reinterpret_cast<void*>(NULL)), "setUserData", this, backendChannel, backendChannel->lastError());
+		SoundService::checkBackendResultNoThrow(backendChannel->stop(), "stop", this, backendChannel, backendChannel->lastError());
+		delete backendChannel;
+		backendChannel = NULL;
 
 		numOfTimesLooped = 0;
 	}

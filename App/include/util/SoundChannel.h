@@ -6,13 +6,7 @@
 #include "Reflection/Event.h"
 #include "Util/Sound.h"
 #include "Util/RunStateOwner.h"
-
-namespace FMOD
-{
-	class Channel;
-}
-
-struct FMOD_CHANNEL;
+#include "Util/SoundBackend.h"
 
 namespace RBX {
 
@@ -36,7 +30,7 @@ namespace RBX {
 		private:
 			typedef DescribedCreatable<SoundChannel, Instance, sSoundChannel> Super;
 			shared_ptr<Sound> sound;
-			FMOD::Channel* fmod_channel;		// the latest channel
+			SoundBackend::Channel* backendChannel;		// the latest voice, owned here (deleted on stop/end/release)
 
 			RBX::Timer<RBX::Time::Fast> lastTimePosReplication; // to regulate how often we replicate the time
 			
@@ -76,7 +70,7 @@ namespace RBX {
 			bool isHeardGlobally() const;
 
 			void updateLooped();
-			void update3D(FMOD::Channel* channel);
+			void update3D(SoundBackend::Channel* channel);
 			void playLocal(const Instance *context);
 			void playSound(bool isResuming = false);
 			void playSound(const Instance* context, bool isResuming = false);
@@ -112,9 +106,9 @@ namespace RBX {
 
 			static Reflection::BoundProp<bool> sound_desc_playOnRemove;
 
-			bool doFmodChannelAddressesMatch(const FMOD::Channel *channel) const;
-            
-            FMOD::Channel* getFMODChannel() { return fmod_channel; }
+			bool doBackendChannelAddressesMatch(const SoundBackend::Channel *channel) const;
+
+            SoundBackend::Channel* getBackendChannel() { return backendChannel; }
 
 			void setSoundId(SoundId value);
 			const SoundId &getSoundId() const;
@@ -167,7 +161,10 @@ namespace RBX {
 			void rebuildEffects();
 
 			static void soundEnded(weak_ptr<SoundChannel> channelWeak, std::string soundId);
-			void onChannelEnd(const FMOD_CHANNEL *channel);
+			// Backend voice ended (FMOD callback thread, or polled from
+			// updateListenState on OpenAL). Identity-checked against
+			// backendChannel, which it then deletes and clears.
+			void onChannelEnd(const SoundBackend::Channel *channel);
 			void onSoundLoaded(const Instance *context, bool shouldPlayOnLoad);
 		};
         
