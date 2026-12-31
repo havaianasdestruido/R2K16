@@ -11,13 +11,9 @@
 
 #include "rbx/Profiler.h"
 
-#include "fmod.h"
-#include "fmod.hpp"
-#include "fmod_errors.h"
-
-#if FMOD_VERSION != 0x00010702
-#	error Wrong version of fmod.
-#endif
+// No backend headers here (Phase 16): asset creation goes through
+// SoundBackend::System, whose FMOD implementation owns the FMOD
+// includes and the 1.07.02 version pin.
 
 // This is equivalent to 500 kB by default
 DYNAMIC_FASTINTVARIABLE(MinSoundStreamSizeBytes, 512000)
@@ -143,18 +139,17 @@ namespace RBX
 			return false;
 		}
 
-		FMOD::Sound* Sound::tryLoad(const RBX::Instance* context) // throw on failure, returns null if not available yet
+		SoundBackend::Buffer* Sound::tryLoad(const RBX::Instance* context) // throw on failure, returns null if not available yet
 		{
 			FASTLOG1(DFLog::SoundTrace, "Sound::get(%p)", this);
 
-			if (fmod_sound)
-                return fmod_sound;
+			if (buffer)
+                return buffer;
             
             try
 			{
                 RBXPROFILER_SCOPE("Sound", "Sound::get");
 
-				FMOD_MODE mode = is3D ? FMOD_3D : FMOD_DEFAULT;
 
                 std::string fileName;
                 
@@ -174,12 +169,11 @@ namespace RBX
 					{
 						throw std::runtime_error("sound format invalid");
 					}
-					mode |= FMOD_CREATESTREAM;
 					isStreaming = true;
                     
                     RBXPROFILER_SCOPE("Sound", "createStream");
 
-					SoundService::checkResult(system->createStream(fileName.c_str(), mode, NULL, &fmod_sound), "createStream", this, system.get());
+					SoundService::checkBackendResult(system->createStreamFromFile(fileName.c_str(), is3D, &buffer), "createStreamFromFile", this, system.get(), system->lastError());
 				}
 				else
 				{
@@ -195,16 +189,12 @@ namespace RBX
 						throw std::runtime_error("sound format invalid");
 					}
 
-					mode |= FMOD_OPENMEMORY;
-					// Open-from-memory:
-					FMOD_CREATESOUNDEXINFO info;
-					memset(&info, 0, sizeof(FMOD_CREATESOUNDEXINFO));
-					info.cbsize = sizeof(FMOD_CREATESOUNDEXINFO);
-					info.length = data->size();
+					// Open-from-memory: the backend copies/decodes
+					// from the caller's buffer.
 
                     RBXPROFILER_SCOPE("Sound", "createSound");
 
-					SoundService::checkResult(system->createSound(data->c_str(), mode, &info, &fmod_sound), "createSound", this, system.get());
+					SoundService::checkBackendResult(system->createSoundFromMemory(data->c_str(), data->size(), is3D, &buffer), "createSoundFromMemory", this, system.get(), system->lastError());
 				}
 			}
             catch (RBX::base_exception& e)
@@ -212,16 +202,17 @@ namespace RBX
                 StandardOut::singleton()->printf(MESSAGE_ERROR, "Sound failed to load %s : %s because %s", context ? context->getFullName().c_str() : "", id.c_str(), e.what());
             }
 
-			return fmod_sound;
+			return buffer;
 		}
 
 		void Sound::release()
 		{
 			FASTLOG1(DFLog::SoundTrace, "Sound::release(%p)", this);
-			if (fmod_sound)
+			if (buffer)
             {
-                    SoundService::checkResultNoThrow(fmod_sound->release(), "release", this, fmod_sound);
-				fmod_sound = 0;
+                    SoundService::checkBackendResultNoThrow(buffer->release(), "release", this, buffer, buffer->lastError());
+				delete buffer;
+				buffer = 0;
 			}
 		}
 	}// namespace Soundscape

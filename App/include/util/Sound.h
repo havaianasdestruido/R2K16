@@ -4,17 +4,12 @@
 
 #include "v8tree/Instance.h"
 #include "Reflection/Event.h"
+#include "Util/SoundBackend.h"
 
-#define FMOD_RESOURCES_FREED_STRING "FMOD System already closed.  Resources previously freed."
-
-namespace FMOD
-{
-	class System;
-	class Sound;
-	class Channel;
-	class ChannelGroup;
-	class DSP;
-}
+#define SOUND_RESOURCES_FREED_STRING "Sound backend already closed.  Resources previously freed."
+// Historical name, kept for any caller still using it; the string no
+// longer names FMOD because the backend is not always FMOD.
+#define FMOD_RESOURCES_FREED_STRING SOUND_RESOURCES_FREED_STRING
 
 namespace RBX 
 {
@@ -30,22 +25,29 @@ namespace RBX
 			SoundId() {}
 		};
 
-		// essentially a wrapper for FMOD::Sound with some extra info
+		// Essentially a wrapper for a backend sound buffer with some
+		// extra info. The buffer is owned here and deleted on
+		// release(); refCount is the manual acquire/unacquire count
+		// SoundChannel maintains (shared_ptr cannot manage it because
+		// SoundService garbage-collects by reference count).
 		class Sound : boost::noncopyable
 		{
-			FMOD::Sound* fmod_sound;
-			shared_ptr<FMOD::System> const system;
-			int refCount;  // Sadly, we can't use shared_ptr logic to manage the lifetime of fmod_sound
+			SoundBackend::Buffer* buffer;
+			shared_ptr<SoundBackend::System> const system;
+			int refCount;
 			bool isStreaming;
 
 		public:
 			SoundId const id;
 			bool const is3D;
-			Sound(shared_ptr<FMOD::System>& system, SoundId id, bool is3D):fmod_sound(0),system(system),id(id),is3D(is3D),refCount(0),isStreaming(false) {}
+			Sound(shared_ptr<SoundBackend::System>& system, SoundId id, bool is3D):buffer(0),system(system),id(id),is3D(is3D),refCount(0),isStreaming(false) {}
 			~Sound() { release(); }
-			FMOD::Sound* get() {return fmod_sound;}
-			FMOD::Sound* tryLoad(const RBX::Instance* context);
-			void detatch() { fmod_sound = 0; }
+			SoundBackend::Buffer* get() {return buffer;}
+			SoundBackend::Buffer* tryLoad(const RBX::Instance* context);
+			// Drops the buffer pointer without releasing it. Only for
+			// teardown paths where the backend is already gone; the
+			// historical spelling is kept.
+			void detatch() { buffer = 0; }
 			void release();
 
 			bool isReferenced() const { return refCount > 0; }
