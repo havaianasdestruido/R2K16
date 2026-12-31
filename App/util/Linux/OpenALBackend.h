@@ -15,12 +15,15 @@
 // attach/detach/createDSP taking FMOD::System*/Channel*). Removing
 // those from the headers is the Phase 16 abstraction work.
 //
-// This file is the honest nucleus that work will sit on: a small,
-// FMOD-free device/buffer/source layer over OpenAL Soft covering what
-// maps directly from SoundService/SoundChannel semantics (listener,
-// master gain, 3D position/velocity, min/max distance, volume, pitch,
-// looping, play/pause/stop, playback offset). It deliberately does
-// NOT pretend to cover the rest:
+// Phase 16 update: the abstraction now exists
+// (App/include/util/SoundBackend.h) and OpenALBackend.cpp implements
+// it on top of this layer, so SoundService/SoundChannel/Sound/
+// SoundEffect are wired to OpenAL on Linux. This file remains the
+// small FMOD-free device/buffer/source layer underneath, covering
+// what maps directly from SoundService/SoundChannel semantics
+// (listener, master gain, 3D position/velocity, min/max distance,
+// volume, pitch, looping, play/pause/stop, playback offset). It
+// deliberately does NOT pretend to cover the rest:
 //   - no file decoding (OpenAL plays PCM; MP3/Ogg/WAV decoding needs
 //     the libsndfile-or-vendored-decoder decision from
 //     docs/linux-dependencies.md) -- loadPcm() takes decoded samples
@@ -29,9 +32,10 @@
 //     (DistortionSoundEffect) -- those need OpenAL EFX effect slots
 //     and parameter tuning, and applyReverb()/applyDistortion() fail
 //     loudly until then;
-//   - nothing here is called by SoundService yet, so Linux still has
-//     no audible sound through the engine. Wiring SoundService /
-//     SoundChannel / SoundEffect onto this layer is Phase 16.
+//   - because decoding is missing, Linux still has no audible sound
+//     through the engine: SoundService opens this backend and asset
+//     loads fail loudly at the decode step until the decoder
+//     dependency lands. The wiring is done; the decoder is not.
 //
 // Error model: every operation returns bool (or a queryable state) and
 // records a human-readable message in lastError() on failure. No
@@ -114,6 +118,13 @@ public:
     float rolloffScale() const { return rolloffScale_; }
 
     int sampleRate() const; // context output rate, 0 if not open
+    std::string deviceName() const; // "" if not open
+
+    // SoundService distancefactor: engine units per metre. Listener
+    // and source positions stay in engine units, so the speed of
+    // sound is scaled by the same factor to keep doppler ratios
+    // (velocity / speed of sound) identical to the FMOD path.
+    bool setSpeedOfSound(float unitsPerSecond);
 
     const std::string& lastError() const { return lastError_; }
 
@@ -152,6 +163,7 @@ public:
     void release();
     bool isLoaded() const { return buffer_ != 0; }
     double durationSeconds() const { return durationSeconds_; }
+    int sampleRate() const { return sampleRate_; } // 0 if not loaded
     const std::string& lastError() const { return lastError_; }
 
 private:
@@ -161,6 +173,7 @@ private:
 
     unsigned int buffer_; // ALuint, 0 = none
     double durationSeconds_;
+    int sampleRate_;
     mutable std::string lastError_;
 };
 
@@ -196,6 +209,7 @@ public:
     // reported via lastError() as an approximation, not hidden.
     bool setDistances(float minDistance, float maxDistance, bool linearRolloff);
     bool setRelative(bool relative); // head-locked (2D/UI) sounds
+    bool setRolloffFactor(float factor); // SoundService rolloffscale
 
     bool setOffsetSeconds(float seconds);
     float offsetSeconds() const;

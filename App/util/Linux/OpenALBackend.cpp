@@ -1,8 +1,10 @@
 /* Copyright 2003-2014 ROBLOX Corporation, All Rights Reserved */
 
-// Linux OpenAL Soft backend core; see OpenALBackend.h for scope and
-// for what is deliberately not implemented (decoding, EFX effects,
-// SoundService wiring). Compiled only on Linux: the CMakeLists.txt in
+// Linux OpenAL Soft backend core plus the Phase 16 implementation of
+// the neutral SoundBackend interface on top of it; see
+// OpenALBackend.h for scope and for what is deliberately not
+// implemented (decoding, EFX effects). Compiled only on Linux: the
+// CMakeLists.txt in
 // this directory creates the SoundOpenAL OBJECT library under
 // RBX_LINUX, and the guard below keeps the translation unit empty if
 // it is ever globbed into a non-Linux build by mistake.
@@ -10,11 +12,14 @@
 #if defined(RBX_LINUX) && defined(RBX_AUDIO_OPENAL)
 
 #include "OpenALBackend.h"
+#include "Util/SoundBackend.h"
 
 #include <AL/al.h>
 #include <AL/alc.h>
 
 #include <cmath>
+#include <cstring>
+#include <set>
 #include <sstream>
 
 namespace RBX {
@@ -236,9 +241,34 @@ int Device::sampleRate() const
     return rate;
 }
 
+std::string Device::deviceName() const
+{
+    if (!device_)
+        return std::string();
+    const ALCchar* name = alcGetString(
+        static_cast<ALCdevice*>(device_), ALC_DEVICE_SPECIFIER);
+    return name ? std::string(name) : std::string();
+}
+
+bool Device::setSpeedOfSound(float unitsPerSecond)
+{
+    if (!context_)
+    {
+        lastError_ = "Device::setSpeedOfSound: device not open";
+        return false;
+    }
+    if (unitsPerSecond <= 0.0f)
+    {
+        lastError_ = "Device::setSpeedOfSound: speed must be positive";
+        return false;
+    }
+    alSpeedOfSound(unitsPerSecond);
+    return checkAl("alSpeedOfSound", lastError_);
+}
+
 // ---------------------------------------------------------------- Buffer
 
-Buffer::Buffer() : buffer_(0), durationSeconds_(0.0)
+Buffer::Buffer() : buffer_(0), durationSeconds_(0.0), sampleRate_(0)
 {
 }
 
@@ -283,6 +313,7 @@ bool Buffer::loadPcm(PcmFormat format, const void* data,
         return false;
     durationSeconds_ =
         static_cast<double>(byteCount / bytesPerFrame) / sampleRate;
+    sampleRate_ = sampleRate;
     lastError_.clear();
     return true;
 }
@@ -315,6 +346,7 @@ void Buffer::release()
         }
         buffer_ = 0;
         durationSeconds_ = 0.0;
+        sampleRate_ = 0;
     }
 }
 
@@ -548,6 +580,19 @@ bool Source::setRelative(bool relative)
     return fail("alSourcei(AL_SOURCE_RELATIVE)");
 }
 
+bool Source::setRolloffFactor(float factor)
+{
+    if (source_ == 0)
+    {
+        lastError_ = "Source::setRolloffFactor: source not created";
+        return false;
+    }
+    if (factor < 0.0f)
+        factor = 0.0f;
+    alSourcef(source_, AL_ROLLOFF_FACTOR, factor);
+    return fail("alSourcef(AL_ROLLOFF_FACTOR)");
+}
+
 bool Source::setOffsetSeconds(float seconds)
 {
     if (source_ == 0)
@@ -593,6 +638,714 @@ bool Source::applyDistortion(float level)
 }
 
 } // namespace OpenALBackend
+
+// ------------------------------------------------------------------
+// Phase 16: neutral SoundBackend interface on OpenAL Soft.
+//
+// Mapping notes (FMOD semantics -> OpenAL):
+//   - master channel group volume/mute -> listener gain, with the
+//     unmuted volume remembered separately because SoundService reads
+//     master volume while muted during fades;
+//   - channel priority, CPU/memory stats, custom DSP -> no OpenAL
+//     equivalent, return false with the reason (callers log and
+//     continue; nothing is faked);
+//   - reverb/distortion -> EFX effect slots, not implemented yet,
+//     return false (NoReverb is a genuine no-op success);
+//   - asset decoding -> OpenAL plays PCM only and no decoder is
+//     linked yet, so createSoundFromMemory/createStreamFromFile
+//     return false until the decoder dependency (system libsndfile,
+//     per docs/linux-dependencies.md) lands. The hook is
+//     OpenAlBuffer::loadPcm below: decode to interleaved PCM, then
+//     loadPcm. Streaming additionally needs a queued-buffer pump.
+//   - ended notification -> OpenAL has no callback, so
+//     Channel::pollEnded() reports the stopped state once and
+//     SoundChannel polls it from updateListenState.
+//   - voice budget -> FMOD virtualizes/steals channels past the
+//     init count; OpenAL sources are real, so play() past the budget
+//     fails loudly instead of silently dropping a sound.
+
+namespace SoundBackend {
+namespace {
+
+OpenALBackend::Vec3 toOpenAlVec3(const Vec3& v)
+{
+    return OpenALBackend::Vec3(v.x, v.y, v.z);
+}
+
+class OpenAlBuffer : public Buffer
+{
+public:
+    explicit OpenAlBuffer(bool is3D) : is3D_(is3D) {}
+    virtual ~OpenAlBuffer() { release(); }
+
+    bool is3D() const { return is3D_; }
+    const OpenALBackend::Buffer& openAlBuffer() const { return buffer_; }
+
+    // Decoder hook: once a decoder is linked, createSoundFromMemory
+    // decodes the asset to interleaved PCM and calls this. It is the
+    // real OpenAL upload path (Buffer::loadPcm), not a placeholder.
+    bool loadPcm(OpenALBackend::PcmFormat format, const void* data,
+                 std::size_t byteCount, int sampleRate)
+    {
+        if (!buffer_.loadPcm(format, data, byteCount, sampleRate))
+        {
+            lastError_ = buffer_.lastError();
+            return false;
+        }
+        lastError_.clear();
+        return true;
+    }
+
+    virtual bool release()
+    {
+        buffer_.release();
+        if (buffer_.isLoaded())
+        {
+            lastError_ = buffer_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool lengthMs(unsigned int& length)
+    {
+        if (!buffer_.isLoaded())
+        {
+            lastError_ = "lengthMs: buffer not loaded";
+            return false;
+        }
+        length = static_cast<unsigned int>(
+            buffer_.durationSeconds() * 1000.0);
+        return true;
+    }
+
+    virtual bool defaultFrequency(float& frequencyHz)
+    {
+        if (!buffer_.isLoaded() || buffer_.sampleRate() <= 0)
+        {
+            lastError_ = "defaultFrequency: buffer not loaded";
+            return false;
+        }
+        frequencyHz = static_cast<float>(buffer_.sampleRate());
+        return true;
+    }
+
+    virtual const std::string& lastError() const { return lastError_; }
+
+private:
+    OpenALBackend::Buffer buffer_;
+    bool is3D_;
+    mutable std::string lastError_;
+};
+
+class OpenAlSystem;
+
+class OpenAlChannel : public Channel
+{
+public:
+    OpenAlChannel(OpenAlSystem* system, bool is3D, float defaultFrequency,
+                  float rolloffScale)
+        : system_(system), is3D_(is3D),
+          defaultFrequency_(defaultFrequency), rolloffScale_(rolloffScale),
+          userData_(NULL), callback_(NULL), started_(false),
+          paused_(true), looped_(false), endedReported_(false),
+          linearRolloff_(false), minDistance_(1.0f),
+          maxDistance_(100000.0f)
+    {
+    }
+
+    virtual ~OpenAlChannel();
+
+    bool init(const OpenAlBuffer& buffer)
+    {
+        if (!source_.create())
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        if (!source_.attachBuffer(buffer.openAlBuffer()))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        // 2D/UI sounds are head-locked; 3D sounds live in the world.
+        if (!source_.setRelative(!is3D_))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        if (!source_.setRolloffFactor(rolloffScale_))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        if (is3D_ && !applyDistances())
+            return false;
+        return true;
+    }
+
+    void detachFromSystem() { system_ = NULL; }
+    bool isPlayingNow() const
+    {
+        return source_.state() == OpenALBackend::SourcePlaying;
+    }
+    bool applyRolloffScale(float scale)
+    {
+        rolloffScale_ = scale;
+        if (!source_.setRolloffFactor(scale))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool setPaused(bool paused)
+    {
+        if (paused)
+        {
+            if (source_.state() == OpenALBackend::SourcePlaying &&
+                !source_.pause())
+            {
+                lastError_ = source_.lastError();
+                return false;
+            }
+            paused_ = true;
+            return true;
+        }
+        if (!source_.play())
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        started_ = true;
+        paused_ = false;
+        endedReported_ = false;
+        return true;
+    }
+
+    virtual bool getPaused(bool& paused)
+    {
+        paused = paused_ ||
+            source_.state() == OpenALBackend::SourcePaused;
+        return true;
+    }
+
+    virtual bool isPlaying(bool& playing)
+    {
+        playing = isPlayingNow();
+        return true;
+    }
+
+    virtual bool getPositionMs(unsigned int& positionMs)
+    {
+        positionMs = static_cast<unsigned int>(
+            source_.offsetSeconds() * 1000.0f);
+        return true;
+    }
+
+    virtual bool setPositionMs(unsigned int positionMs)
+    {
+        if (!source_.setOffsetSeconds(positionMs / 1000.0f))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        endedReported_ = false;
+        return true;
+    }
+
+    virtual bool setVolume(float volume)
+    {
+        if (!source_.setGain(volume))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool setFrequencyHz(float frequencyHz)
+    {
+        if (defaultFrequency_ <= 0.0f)
+        {
+            lastError_ = "setFrequencyHz: buffer has no default frequency";
+            return false;
+        }
+        // SoundChannel pitch 0 reaches here as 0 Hz. FMOD treats that
+        // as a frozen channel; OpenAL pitch must be positive, so say
+        // so instead of clamping to an audible pitch the script did
+        // not ask for.
+        if (frequencyHz <= 0.0f)
+        {
+            lastError_ = "setFrequencyHz: OpenAL pitch must be positive "
+                         "(pitch 0 is not representable)";
+            return false;
+        }
+        if (!source_.setPitch(frequencyHz / defaultFrequency_))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool setLooping(bool looped)
+    {
+        if (!source_.setLooping(looped))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        looped_ = looped;
+        return true;
+    }
+
+    virtual bool setLongSoundPriority(bool)
+    {
+        lastError_ = "setLongSoundPriority: OpenAL has no channel "
+                     "priority model; long sounds are not protected "
+                     "from the voice budget";
+        return false;
+    }
+
+    virtual bool set3DAttributes(const Vec3& position, const Vec3& velocity)
+    {
+        if (!source_.setPosition(toOpenAlVec3(position)) ||
+            !source_.setVelocity(toOpenAlVec3(velocity)))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool set3DMinMaxDistance(float minDistance, float maxDistance)
+    {
+        minDistance_ = minDistance;
+        maxDistance_ = maxDistance;
+        return applyDistances();
+    }
+
+    virtual bool setLinearRolloff(bool linear)
+    {
+        linearRolloff_ = linear;
+        // Returns true with the approximation recorded in lastError_
+        // (see Source::setDistances): the distances are applied, the
+        // curve is the context inverse-distance model. Failing here
+        // would make SoundChannel log an error every frame for a
+        // documented approximation.
+        return applyDistances();
+    }
+
+    virtual bool setUserData(void* userData)
+    {
+        userData_ = userData;
+        return true;
+    }
+
+    virtual bool getUserData(void** userData)
+    {
+        *userData = userData_;
+        return true;
+    }
+
+    virtual bool setEndedCallback(EndedCallback callback)
+    {
+        // Stored for interface symmetry; OpenAL never invokes it.
+        // SoundChannel polls pollEnded() instead (see header).
+        callback_ = callback;
+        return true;
+    }
+
+    virtual bool pollEnded()
+    {
+        if (!started_ || looped_ || paused_ || endedReported_)
+            return false;
+        if (source_.state() != OpenALBackend::SourceStopped)
+            return false;
+        endedReported_ = true;
+        return true;
+    }
+
+    virtual bool addEffect(Effect*)
+    {
+        lastError_ = "addEffect: OpenAL EFX effects are not "
+                     "implemented yet (Phase 16 distortion parity)";
+        return false;
+    }
+
+    virtual bool removeEffect(Effect*)
+    {
+        lastError_ = "removeEffect: OpenAL EFX effects are not "
+                     "implemented yet (Phase 16 distortion parity)";
+        return false;
+    }
+
+    virtual bool stop()
+    {
+        if (!source_.stop())
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        started_ = false;
+        paused_ = true;
+        return true;
+    }
+
+    virtual const std::string& lastError() const { return lastError_; }
+
+private:
+    bool applyDistances()
+    {
+        if (!source_.setDistances(minDistance_, maxDistance_,
+                                  linearRolloff_))
+        {
+            lastError_ = source_.lastError();
+            return false;
+        }
+        lastError_ = source_.lastError(); // linear-rolloff note, if any
+        return true;
+    }
+
+    OpenAlSystem* system_;
+    OpenALBackend::Source source_;
+    bool is3D_;
+    float defaultFrequency_;
+    float rolloffScale_;
+    void* userData_;
+    EndedCallback callback_;
+    bool started_;
+    bool paused_;
+    bool looped_;
+    bool endedReported_;
+    bool linearRolloff_;
+    float minDistance_;
+    float maxDistance_;
+    mutable std::string lastError_;
+};
+
+class OpenAlSystem : public System
+{
+public:
+    OpenAlSystem()
+        : opened_(false), maxChannels_(0), masterVolume_(1.0f),
+          muted_(false), rolloffScale_(1.0f)
+    {
+    }
+
+    virtual ~OpenAlSystem()
+    {
+        // Channels normally die before the system (SoundService
+        // close order); if any outlive it, stop them pointing here.
+        for (std::set<OpenAlChannel*>::iterator it = channels_.begin();
+             it != channels_.end(); ++it)
+            (*it)->detachFromSystem();
+        device_.close();
+    }
+
+    void unregisterChannel(OpenAlChannel* channel)
+    {
+        channels_.erase(channel);
+    }
+
+    virtual bool open(int maxChannels, bool profiling, float masterVolume,
+                      char* deviceName, int deviceNameSize)
+    {
+        if (opened_)
+        {
+            lastError_ = "open: system already open";
+            return false;
+        }
+        if (!device_.open(NULL))
+        {
+            lastError_ = device_.lastError();
+            return false;
+        }
+        // profiling has no OpenAL equivalent; it only ever enabled
+        // FMOD diagnostics, never audible behaviour, so it is
+        // accepted and documented here rather than failing the open.
+        (void)profiling;
+        maxChannels_ = maxChannels;
+        masterVolume_ = masterVolume;
+        muted_ = false;
+        if (!device_.setMasterGain(masterVolume_))
+        {
+            lastError_ = device_.lastError();
+            device_.close();
+            return false;
+        }
+        if (deviceName && deviceNameSize > 0)
+        {
+            std::strncpy(deviceName, device_.deviceName().c_str(),
+                         deviceNameSize - 1);
+            deviceName[deviceNameSize - 1] = '\0';
+        }
+        opened_ = true;
+        lastError_.clear();
+        return true;
+    }
+
+    virtual bool version(unsigned int&)
+    {
+        lastError_ = "version: OpenAL has no FMOD-style version word";
+        return false;
+    }
+
+    virtual bool sampleRate(int& sampleRate)
+    {
+        sampleRate = device_.sampleRate();
+        if (sampleRate <= 0)
+        {
+            lastError_ = "sampleRate: device not open";
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool cpuUsagePercent(float&, float&, float&, float&, float&)
+    {
+        lastError_ = "cpuUsagePercent: OpenAL Soft exposes no CPU "
+                     "usage counters";
+        return false;
+    }
+
+    virtual bool memoryStats(int&, int&)
+    {
+        lastError_ = "memoryStats: OpenAL Soft exposes no memory "
+                     "statistics";
+        return false;
+    }
+
+    virtual bool channelsPlaying(int& value)
+    {
+        value = 0;
+        for (std::set<OpenAlChannel*>::const_iterator it =
+                 channels_.begin();
+             it != channels_.end(); ++it)
+        {
+            if ((*it)->isPlayingNow())
+                ++value;
+        }
+        return true;
+    }
+
+    virtual bool masterVolume(float& volume)
+    {
+        volume = masterVolume_;
+        return true;
+    }
+
+    virtual bool setMasterVolume(float volume)
+    {
+        masterVolume_ = volume;
+        if (muted_)
+            return true; // applied on unmute, as with the FMOD group
+        if (!device_.setMasterGain(volume))
+        {
+            lastError_ = device_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool masterMuted(bool& muted)
+    {
+        muted = muted_;
+        return true;
+    }
+
+    virtual bool setMasterMuted(bool muted)
+    {
+        muted_ = muted;
+        if (!device_.setMasterGain(muted_ ? 0.0f : masterVolume_))
+        {
+            lastError_ = device_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool set3DSettings(float dopplerScale, float distanceFactor,
+                               float rolloffScale)
+    {
+        device_.setDistanceFactor(distanceFactor);
+        device_.setRolloffScale(rolloffScale);
+        rolloffScale_ = rolloffScale;
+        if (!device_.setDopplerFactor(dopplerScale))
+        {
+            lastError_ = device_.lastError();
+            return false;
+        }
+        // Positions/velocities stay in engine units; scaling the
+        // speed of sound by units-per-metre keeps doppler ratios
+        // identical to FMOD's distancefactor handling. 343.3 m/s is
+        // OpenAL's default speed of sound.
+        if (distanceFactor > 0.0f &&
+            !device_.setSpeedOfSound(343.3f * distanceFactor))
+        {
+            lastError_ = device_.lastError();
+            return false;
+        }
+        for (std::set<OpenAlChannel*>::iterator it = channels_.begin();
+             it != channels_.end(); ++it)
+            (*it)->applyRolloffScale(rolloffScale_);
+        return true;
+    }
+
+    virtual bool setListener(const Vec3& position, const Vec3& velocity,
+                             const Vec3& forward, const Vec3& up)
+    {
+        if (!device_.setListenerPosition(toOpenAlVec3(position)) ||
+            !device_.setListenerVelocity(toOpenAlVec3(velocity)) ||
+            !device_.setListenerOrientation(toOpenAlVec3(forward),
+                                           toOpenAlVec3(up)))
+        {
+            lastError_ = device_.lastError();
+            return false;
+        }
+        return true;
+    }
+
+    virtual bool update()
+    {
+        // Genuine no-op: OpenAL Soft mixes on its own thread and
+        // there is no per-frame pump to run. Ended voices are
+        // reported through Channel::pollEnded().
+        return true;
+    }
+
+    virtual bool setReverb(int reverbType)
+    {
+        if (reverbType == 0) // NoReverb: nothing to apply
+            return true;
+        std::ostringstream ss;
+        ss << "setReverb: OpenAL EFX reverb presets are not "
+              "implemented yet (ReverbType "
+           << reverbType << ", Phase 16)";
+        lastError_ = ss.str();
+        return false;
+    }
+
+    virtual bool createSoundFromMemory(const char*, std::size_t, bool,
+                                       Buffer** out)
+    {
+        *out = NULL;
+        lastError_ = "createSoundFromMemory: no audio decoder linked "
+                     "yet (OpenAL plays PCM only; system libsndfile "
+                     "per docs/linux-dependencies.md is the Phase 16 "
+                     "decoder step) -- sound not loaded";
+        return false;
+    }
+
+    virtual bool createStreamFromFile(const char* path, bool, Buffer** out)
+    {
+        *out = NULL;
+        lastError_ = std::string(
+            "createStreamFromFile: no audio decoder linked yet and "
+            "no queued-buffer streaming pump (Phase 16); cannot "
+            "stream ") + (path ? path : "(null)");
+        return false;
+    }
+
+    virtual bool play(Buffer* buffer, bool paused, Channel** out)
+    {
+        *out = NULL;
+        OpenAlBuffer* openAlBuffer = dynamic_cast<OpenAlBuffer*>(buffer);
+        if (!openAlBuffer)
+        {
+            lastError_ = "play: not an OpenAL sound buffer";
+            return false;
+        }
+        if (maxChannels_ > 0 &&
+            static_cast<int>(channels_.size()) >= maxChannels_)
+        {
+            std::ostringstream ss;
+            ss << "play: voice budget exceeded (" << maxChannels_
+               << " channels); FMOD would virtualize, OpenAL sources "
+                  "are real";
+            lastError_ = ss.str();
+            return false;
+        }
+        float defaultFrequency = 0.0f;
+        openAlBuffer->defaultFrequency(defaultFrequency);
+        OpenAlChannel* channel = new OpenAlChannel(
+            this, openAlBuffer->is3D(), defaultFrequency, rolloffScale_);
+        if (!channel->init(*openAlBuffer))
+        {
+            lastError_ = channel->lastError();
+            delete channel;
+            return false;
+        }
+        channels_.insert(channel);
+        if (!paused && !channel->setPaused(false))
+        {
+            lastError_ = channel->lastError();
+            channels_.erase(channel);
+            delete channel;
+            return false;
+        }
+        *out = channel;
+        return true;
+    }
+
+    virtual bool createDistortionEffect(float level, Effect** out)
+    {
+        *out = NULL;
+        std::ostringstream ss;
+        ss << "createDistortionEffect: OpenAL EFX distortion is not "
+              "implemented yet (level "
+           << level << ", Phase 16 DSP parity must be tuned by ear)";
+        lastError_ = ss.str();
+        return false;
+    }
+
+    virtual bool createCustomEffect(void*, Effect** out)
+    {
+        *out = NULL;
+        lastError_ = "createCustomEffect: custom DSP descriptions are "
+                     "FMOD-specific; no OpenAL equivalent";
+        return false;
+    }
+
+    virtual const std::string& lastError() const { return lastError_; }
+
+private:
+    OpenALBackend::Device device_;
+    std::set<OpenAlChannel*> channels_;
+    bool opened_;
+    int maxChannels_;
+    float masterVolume_;
+    bool muted_;
+    float rolloffScale_;
+    mutable std::string lastError_;
+};
+
+OpenAlChannel::~OpenAlChannel()
+{
+    if (system_)
+        system_->unregisterChannel(this);
+    // source_ destructor stops and deletes the OpenAL source. Note
+    // the difference from FMOD, where deleting the wrapper detached
+    // and let the voice finish: an OpenAL source cannot outlive its
+    // owner, so releasing a channel stops it. SoundChannel only
+    // releases channels it is done with (stop/teardown/replace).
+}
+
+} // namespace
+
+System* createSystem()
+{
+    return new OpenAlSystem();
+}
+
+const char* backendName()
+{
+    return "OpenAL Soft";
+}
+
+} // namespace SoundBackend
 } // namespace Soundscape
 } // namespace RBX
 
