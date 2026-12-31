@@ -32,3 +32,33 @@ list(APPEND SOURCES SDLGameController.cpp)
 
 # Will not be built, but it will list all project files in the IDE.
 add_custom_target(ClientShared_unbuilt SOURCES ${SOURCES} ${HEADERS})
+
+# Linux: SDLGameController.cpp (the SDL2 gamepad/haptics glue, Phase 52)
+# was in no CMake target at all, so nothing compiled it on any platform.
+# ClientShared as a whole cannot become an OBJECT library: the list above
+# mixes the Win/Mac/Mobile CookiesEngine.cpp implementations, and other
+# sources already reach the build through other modules
+# (DataModelSerialize.cpp/RobloxServicesTools.cpp via App,
+# Mobile/CookiesEngine.cpp via Base), so compiling the whole list would
+# duplicate symbols. Linux therefore gets a narrow OBJECT library with
+# only the gamepad source. Other platforms are untouched.
+#
+# The objects are not linked into the final `roblox` library yet: that
+# wiring lives in the root CMakeLists.txt (RBX_OBJECT_LIBRARIES) together
+# with linking the system SDL2, and is a separate change there:
+#   if(RBX_LINUX)
+#     list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:ClientShared>)
+#   endif()
+# Until then this target still compiles as part of the default build, so
+# the source is at least compile-checked on Linux.
+if(RBX_LINUX)
+  # App/include + Base/include: SDLGameController.cpp includes stdafx.h,
+  # util/KeyCode.h and v8datamodel/*.h. Same pattern Network uses.
+  include(App)
+  # System SDL2 (cmake/Modules/SDL2.cmake). The root file already
+  # includes it before add_subdirectory(ClientShared); repeating it here
+  # keeps this directory's requirement explicit.
+  include(SDL2)
+
+  add_library(ClientShared OBJECT SDLGameController.cpp SDLGameController.h)
+endif()
