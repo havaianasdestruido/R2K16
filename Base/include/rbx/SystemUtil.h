@@ -1,9 +1,18 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 #ifdef _WIN32
 typedef unsigned __int64    uint64_t;
+#else
+// <cstdint> only guarantees std::uint64_t; the declarations below use
+// the unqualified name (docs/linux-audit.md item 3.4: on Linux this
+// header used to compile only when some other header had already
+// defined ::uint64_t). Pull the std name into the global namespace so
+// the header is self-contained on Linux, Android and macOS. On Windows
+// the historical typedef above is kept as-is.
+using std::uint64_t;
 #endif
 
 namespace RBX
