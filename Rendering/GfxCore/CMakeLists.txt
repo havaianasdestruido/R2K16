@@ -48,7 +48,20 @@ list(APPEND HEADERS include/GfxCore/pix.h)
 list(APPEND SOURCES Device.cpp)
 list(APPEND SOURCES DeviceCreate.cpp)
 list(APPEND SOURCES Framebuffer.cpp)
-list(APPEND SOURCES GL/CardboardVRGL.cpp)
+# CardboardVR is mobile-only (Phase 46, docs/linux-vr-decision.md): the
+# file self-guards to an empty TU off iOS/Android
+# (#if defined(RBX_PLATFORM_IOS) || defined(__ANDROID__)), and
+# DeviceGL::createVR() only calls DeviceVRGL::createCardboard() under
+# the same guard, returning NULL on desktop Linux -- honest VR absence,
+# no fake headset stub. Drop the file from the desktop Linux source
+# list instead of relying on the in-file guard alone. Every other
+# platform is unchanged: Android/iOS keep the real backend, and
+# Windows/macOS keep compiling the same (empty) TU as before. ANDROID
+# is excluded from the Linux test, as in the OpenGL block below, so an
+# Android toolchain can never lose the mobile backend.
+if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+  list(APPEND SOURCES GL/CardboardVRGL.cpp)
+endif()
 list(APPEND SOURCES GL/DeviceContextGL.cpp)
 list(APPEND SOURCES GL/DeviceGL.cpp)
 list(APPEND SOURCES GL/FramebufferGL.cpp)
