@@ -26,6 +26,26 @@ complete Linux rendering/OS support, packages shipped.
 - Performance claims need numbers: frame time, startup time, memory, on a
   named machine/distro, before/after in the commit message.
 
+## Priorities (confirmed by Pato, 2026-12-31)
+
+- **Studio is the heart of the project.** The main target is Roblox Studio
+  building and running **offline** on Windows, macOS and Linux, on top of
+  the shared core (physics/engine code shared with the clients). Waves
+  prioritize whatever unblocks Studio + core on those three desktops.
+- **Clients are deprioritized for now.** A game client needs a server to
+  host it, so client shells (including Xbox/Android/iOS player work beyond
+  keeping them building) wait until Studio + core are solid. They are not
+  abandoned: nothing may break them, they just do not drive the order.
+- **Every existing platform keeps working as before**: Windows, macOS,
+  Xbox, Android and iOS builds must not regress because of a Linux patch.
+  Guarded or portable-correct changes only, as in the rules above.
+- **Dependency bumps are small and earned.** No jumping a library major
+  version (e.g. a Boost major) if it means readapting the whole codebase.
+  A bump is worth it only when it is small and buys real security,
+  performance or stability; a bump that breaks everything and forces a
+  rewrite is not done. Prefer the distro/system version on Linux within
+  that rule, and keep the vendored versions working elsewhere.
+
 ## Where we start (audited 2026-12-31, from `main` @ `026d2bcb`)
 
 - Root `CMakeLists.txt` is an Android/iOS build wearing a UNIX costume:
