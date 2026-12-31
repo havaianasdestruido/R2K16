@@ -21,11 +21,15 @@
 #include "FastLog.h"
 #include "rbx/RbxDbgInfo.h"
 
+// Historical fast-int name kept so existing configuration still
+// applies; it is the backend voice budget on every backend.
 FASTINTVARIABLE(FMODSoundChannels, 100);
 
 using namespace RBX;
 using namespace RBX::Soundscape;
 
+// Log group name kept as FMOD for existing log configuration; it
+// now carries sound-backend errors on every backend.
 LOGVARIABLE(FMOD, 0)
 LOGVARIABLE(Sound, 0)
 DYNAMIC_LOGVARIABLE(SoundTiming, 0)
@@ -35,21 +39,12 @@ FASTFLAGVARIABLE(DebugBreakOnFMODErrors, true)
 
 namespace
 {
-void writeFMODLog(const char *error, const std::string &fmodOperation, const void *rbxFmodParent, const void *fmodObject)
+void writeBackendLog(const char *error, const std::string &operation, const void *parent, const void *backendObject)
 {
     std::stringstream ss;
-    ss << "FMOD object: " << fmodObject << ", parent: " << rbxFmodParent << ", fmodOperation: " << fmodOperation << ", error: " << error;
+    ss << "Sound backend (" << SoundBackend::backendName() << ") object: " << backendObject << ", parent: " << parent << ", operation: " << operation << ", error: " << error;
     FASTLOGS(FLog::FMOD, "%s", ss.str().c_str());
 }
-
-struct FMODSystemRelease
-{
-    void operator()(FMOD::System* system)
-    {
-        FASTLOG(FLog::Sound, "Releasing FMOD.");
-        SoundService::checkResultNoThrow(system->release(), "release", NULL, system);
-    }
-};
 } // namespace
 
 namespace RBX
@@ -132,7 +127,6 @@ SoundService::SoundService()
 	,distancefactor(10.0f)
 	,rolloffscale(1.0f)
 	,ambientReverb(NoReverb)
-	,channelMaster(NULL)
 	,currentListenerType(CameraListener)
     ,masterChannelFadeTimeMsec(0)
 	,masterChannelFadeStatus(FADE_STATUS_NONE)
@@ -142,71 +136,39 @@ SoundService::SoundService()
 	setName(sSoundService);
 }
 
-unsigned int SoundService::getfmod_version() const
+unsigned int SoundService::getBackendVersion() const
 {
-    unsigned int version;
-    checkResult(system->getVersion(&version), "getVersion", this, system.get());
+    unsigned int version = 0;
+    if (system)
+        system->version(version); // 0 where the backend has no version word
     return version;
 }
 
-void SoundService::openFmod()
+void SoundService::openBackend()
 {
-	FASTLOG1(DFLog::SoundTrace, "SoundService::openFmod(%p)", this);
+	FASTLOG1(DFLog::SoundTrace, "SoundService::openBackend(%p)", this);
 	if (!soundDisabled && RBX::GameSettings::singleton().soundEnabled)
 	{
 		try
         {
-            FASTLOG(FLog::Sound, "Opening FMOD...");
+            FASTLOG(FLog::Sound, "Opening sound backend...");
 
-            FMOD::System *sys = NULL;
-            checkResult(FMOD::System_Create(&sys), "System_Create", this, NULL);		// Create the main system object.
-            system.reset(sys, FMODSystemRelease());
+            system.reset(SoundBackend::createSystem());
 
-            unsigned int version;
-            checkResult(system->getVersion(&version), "getVersion", this, system.get());
-            if (version < FMOD_VERSION)
+            // Driver selection, format negotiation and master
+            // volume are backend work now (FMOD: driver 0, 48000 Hz
+            // stereo, master channel group; OpenAL: default device,
+            // listener gain; none: fails loudly below).
+            if (!system->open(FInt::FMODSoundChannels,
+                    DebugSettings::singleton().fmodProfiling,
+                    RBX::GameBasicSettings::singleton().getMasterVolume(),
+                    RBX::RbxDbgInfo::s_instance.AudioDeviceName,
+                    DBG_STRING_MAX))
             {
-                FASTLOG(FLog::Error, "Incorrect FMODEX DLL version");
-                throw std::runtime_error("Incorrect FMODEX DLL version");
+                FASTLOG(FLog::Error, "Sound backend failed to open");
+                StandardOut::singleton()->printf(MESSAGE_WARNING, "No active sound driver detected (%s: %s)", SoundBackend::backendName(), system->lastError().c_str());
+                throw std::runtime_error(system->lastError());
             }
-
-            int driver = -1;
-            int num_drivers = 0;
-            checkResultNoThrow(system->getNumDrivers(&num_drivers), "getNumDrivers", this, system.get());
-
-            if (num_drivers)
-            {
-                checkResultNoThrow(system->setDriver(0), "setDriver", this, system.get());
-                checkResultNoThrow(system->getDriver(&driver), "getDriver", this, system.get());
-                if (driver>=0)
-                {
-                    checkResultNoThrow(system->getDriverInfo(driver, RBX::RbxDbgInfo::s_instance.AudioDeviceName, DBG_STRING_MAX, NULL, NULL, NULL, NULL), "getDriverInfo", this, system.get());					
-                }
-            }
-            else
-            {
-                FASTLOG(FLog::Warning, "No active sound driver detected");
-                StandardOut::singleton()->print(MESSAGE_WARNING, "No active sound driver detected");
-                throw std::runtime_error("No active sound driver detected");
-            }
-
-
-
-            FMOD_INITFLAGS flags = FMOD_INIT_NORMAL;
-            if (DebugSettings::singleton().fmodProfiling)
-                flags |= FMOD_INIT_PROFILE_ENABLE ;
-
-            // lets force FMOD to work in stereo, so video recording won't be confused about more than 2 audio channels
-            // we do capture only left and right channels of audio into video file if you have 5.1 sound some of the sound could be played
-            // only on center channel, so video will miss them
-
-			// In this special case we want to use stereo output and not worry about varying matrix sizes depending on user speaker mode.
-            checkResult(system->setSoftwareFormat(48000, FMOD_SPEAKERMODE_DEFAULT, 0), "setSoftwareFormat", this, system.get()); 
-            // WARNING 100 - is number of simultaneous channels played by fmod and has nothing todo with output channels of sound card
-            checkResult(system->init(FInt::FMODSoundChannels, flags, 0), "init", this, system.get());
-
-			checkResult(system->createChannelGroup(NULL, &channelMaster), "createChannelGroup", this, system.get());
-			channelMaster->setVolume(RBX::GameBasicSettings::singleton().getMasterVolume());
 
 			// listen for master volume changes
 			gameSettingsChangedConnection = RBX::GameBasicSettings::singleton().propertyChangedSignal.connect(boost::bind(&SoundService::gameSettingsChanged,this,_1));
@@ -217,7 +179,7 @@ void SoundService::openFmod()
 
 			initialized = true;
 
-			FASTLOG(FLog::Sound, "FMOD initialization complete!");
+			FASTLOG(FLog::Sound, "Sound backend initialization complete!");
 		}
 		catch (const RBX::base_exception&)
 		{
@@ -232,30 +194,34 @@ void SoundService::openFmod()
 	}
 }
 
-FMOD::DSP* SoundService::createDSP(FMOD_DSP_DESCRIPTION &dspdesc)
+SoundBackend::Effect* SoundService::createCustomEffect(void* backendDescription)
 {
-	FASTLOG1(DFLog::SoundTrace, "SoundService::createDSP(%p)", this);
-	FMOD::DSP* dsp = NULL;
+	FASTLOG1(DFLog::SoundTrace, "SoundService::createCustomEffect(%p)", this);
+	SoundBackend::Effect* effect = NULL;
 	try
 	{
-		StandardOut::singleton()->printf(MESSAGE_INFO, "SoundService::createDSP: system value = %p, enabled value = %d", system.get(), (int)enabled());
+		StandardOut::singleton()->printf(MESSAGE_INFO, "SoundService::createCustomEffect: system value = %p, enabled value = %d", system.get(), (int)enabled());
 
-		FMOD::ChannelGroup *masterChannel = 0;
-		checkResult(system->getMasterChannelGroup(&masterChannel), "getMasterChannelGroup", this, system.get());
-		checkResult(system->createDSP(&dspdesc, &dsp), "createDSP", this, system.get());
-		checkResult(dsp->setBypass(false), "setBypass", this, dsp);
-		checkResult(masterChannel->addDSP(0, dsp), "addDSP", this, system.get());
+		if (!system || !system->createCustomEffect(backendDescription, &effect))
+		{
+			// Loud, not silent: custom DSP is FMOD-specific and the
+			// OpenAL/none backends have no equivalent.
+			StandardOut::singleton()->printf(MESSAGE_ERROR, "SoundService::createCustomEffect: %s",
+				system ? system->lastError().c_str() : "sound backend not open");
+			return NULL;
+		}
 	}
 	catch (const RBX::base_exception& ex)
 	{
-		StandardOut::singleton()->printf(MESSAGE_ERROR, "SoundService::createDSP: %s", ex.what());
-		if (dsp)
+		StandardOut::singleton()->printf(MESSAGE_ERROR, "SoundService::createCustomEffect: %s", ex.what());
+		if (effect)
 		{
-			dsp->release();
+			effect->release();
+			delete effect;
 		}
-		dsp = NULL;
+		effect = NULL;
 	}
-	return dsp;
+	return effect;
 }
 
 int SoundService::getSampleRate()
@@ -265,11 +231,13 @@ int SoundService::getSampleRate()
 	{
 		StandardOut::singleton()->printf(MESSAGE_INFO, "SoundService::getSampleRate: system value = %p, enabled value = %d", system.get(), (int)enabled());
 
-		int samplerate;
-		FMOD_SPEAKERMODE speakermode;
-		int numrawspeakers;
-
-		checkResult(system->getSoftwareFormat(&samplerate, &speakermode, &numrawspeakers), "getSoftwareFormat", this, system.get());
+		int samplerate = -1;
+		if (!system || !system->sampleRate(samplerate))
+		{
+			StandardOut::singleton()->printf(MESSAGE_ERROR, "SoundService::getSampleRate: %s",
+				system ? system->lastError().c_str() : "sound backend not open");
+			return -1;
+		}
 
 		StandardOut::singleton()->printf(MESSAGE_INFO, "SoundService::getSampleRate: result = %d", samplerate);
 		return samplerate;
@@ -293,17 +261,17 @@ SoundService::~SoundService()
 static void releaseSound(const std::pair<SoundId, boost::shared_ptr<Sound> >& p)
 {
 	FASTLOGS(DFLog::SoundTrace, "releaseSound(%s)", p.first.c_str());
-	p.second->release();	// Let fmod clean things up
+	p.second->release();	// Let the backend clean things up
 }
 
-void SoundService::closeFmod()
+void SoundService::closeBackend()
 {
-	FASTLOG1(DFLog::SoundTrace, "SoundService::closeFmod(%p)", this);
-	FASTLOG(FLog::Sound, "Closing Fmod.");
+	FASTLOG1(DFLog::SoundTrace, "SoundService::closeBackend(%p)", this);
+	FASTLOG(FLog::Sound, "Closing sound backend.");
 
 	gameSettingsChangedConnection.disconnect();
 
-	// DSP objects must be released before their FMOD system is closed.
+	// Effects must be released before the backend system is closed.
 	for (SoundChannels::iterator it = soundChannels.begin(); it != soundChannels.end(); ++it)
 		(*it)->clearEffects();
 
@@ -323,39 +291,8 @@ void SoundService::closeFmod()
 
 	initialized = false;
 
-	FASTLOG(FLog::Sound, "Fmod Closed.");
+	FASTLOG(FLog::Sound, "Sound backend closed.");
 }
-
-static FMOD_REVERB_PROPERTIES reverbs[UnderWater+1];
-
-static void initReverbs()
-{
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_OFF; reverbs[NoReverb] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_GENERIC; reverbs[GenericReverb] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_PADDEDCELL; reverbs[PaddedCell] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_PADDEDCELL; reverbs[Room] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_BATHROOM; reverbs[Bathroom] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_LIVINGROOM; reverbs[LivingRoom] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_STONEROOM; reverbs[StoneRoom] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_AUDITORIUM; reverbs[Auditorium] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_CONCERTHALL; reverbs[ConcertHall] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_CAVE; reverbs[Cave] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_ARENA; reverbs[Arena] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_HANGAR; reverbs[Hangar] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_CARPETTEDHALLWAY; reverbs[CarpettedHallway] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_HALLWAY; reverbs[Hallway] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_STONECORRIDOR; reverbs[StoneCorridor] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_ALLEY; reverbs[Alley] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_FOREST; reverbs[Forest] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_CITY; reverbs[City] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_MOUNTAINS; reverbs[Mountains] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_QUARRY; reverbs[Quarry] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_PLAIN; reverbs[Plain] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_PARKINGLOT; reverbs[ParkingLot] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_SEWERPIPE; reverbs[SewerPipe] = p; }
-	{ FMOD_REVERB_PROPERTIES p = FMOD_PRESET_UNDERWATER; reverbs[UnderWater] = p; }
-}
-
 
 void SoundService::updateAmbientReverb()
 {
@@ -363,17 +300,17 @@ void SoundService::updateAmbientReverb()
 	if (!system)
 		return;
 
-	static boost::once_flag flag = BOOST_ONCE_INIT;
-	boost::call_once(&initReverbs, flag);
-
-	checkResultNoThrow(system->setReverbProperties(0, &reverbs[ambientReverb]), "setReverbProperties", this, system.get());
+	// Reverb presets live in the backend (FMOD preset table; OpenAL
+	// EFX presets are not implemented yet and fail loudly here,
+	// except NoReverb which is a genuine no-op).
+	checkBackendResultNoThrow(system->setReverb(static_cast<int>(ambientReverb)), "setReverb", this, system.get(), system->lastError());
 }
 
 void SoundService::update3DSettings()
 {
 	FASTLOG1(DFLog::SoundTrace, "SoundService::update3DSettings(%p)", this);
 	if (system)
-		checkResultNoThrow(system->set3DSettings(dopplerscale, distancefactor, rolloffscale), "set3DSettings", this, system.get());
+		checkBackendResultNoThrow(system->set3DSettings(dopplerscale, distancefactor, rolloffscale), "set3DSettings", this, system.get(), system->lastError());
 }
 
 void SoundService::setAmbientReverb(const ReverbType& value)
@@ -478,7 +415,7 @@ void SoundService::onServiceProvider(ServiceProvider* oldProvider, ServiceProvid
 	}
 
 	if (oldProvider)
-		closeFmod();
+		closeBackend();
 
 	Super::onServiceProvider(oldProvider, newProvider);
 
@@ -486,7 +423,7 @@ void SoundService::onServiceProvider(ServiceProvider* oldProvider, ServiceProvid
 	{
 		if (!soundDisabled)
 		{
-			openFmod();
+			openBackend();
 
 			soundJob = shared_ptr<SoundJob>(new SoundJob(this));
 			TaskScheduler::singleton().add(soundJob);
@@ -501,7 +438,7 @@ void SoundService::onServiceProvider(ServiceProvider* oldProvider, ServiceProvid
 }
 
 
-bool SoundService::convert(const G3D::Vector3& src, FMOD_VECTOR& dst)
+bool SoundService::convert(const G3D::Vector3& src, SoundBackend::Vec3& dst)
 {
 	G3D::Vector3 filter = src;
 
@@ -553,16 +490,16 @@ void SoundService::step(const Time::Interval& timeSinceLastStep)
 			{
 				CoordinateFrame cf = getListenCFrame(camera);
 			
-				FMOD_VECTOR listener_pos;
+				SoundBackend::Vec3 listener_pos;
 				if (convert(cf.translation, listener_pos))
 				{
-					FMOD_VECTOR listener_forward;
+					SoundBackend::Vec3 listener_forward;
 					if (convert(-cf.lookVector(), listener_forward))
 					{
-						FMOD_VECTOR listener_up;
+						SoundBackend::Vec3 listener_up;
 						if (convert(cf.upVector(), listener_up))
 						{
-							FMOD_VECTOR listener_vel;
+							SoundBackend::Vec3 listener_vel;
 							listener_vel.x = listener_vel.y = listener_vel.z = 0;
 							RBX::PVInstance* pv = dynamic_cast<PVInstance*>(camera->getCameraSubject());
 							RBX::PartInstance* part = pv ? pv->getPrimaryPart() : NULL;
@@ -570,10 +507,9 @@ void SoundService::step(const Time::Interval& timeSinceLastStep)
 								convert(part->getVelocity().linear, listener_vel);
 
 							// TODO: Get camera velocity
-							FMOD_RESULT fmodResult = system->set3DListenerAttributes(0, &listener_pos, &listener_vel, &listener_forward, &listener_up);
-							if (FMOD_OK != fmodResult) // don't overlog during traces
+							if (!system->setListener(listener_pos, listener_vel, listener_forward, listener_up)) // don't overlog during traces
 							{
-								checkResultNoThrow(fmodResult, "set3DListenerAttributes", this, system.get());     // update 'ears'
+								checkBackendResultNoThrow(false, "setListener", this, system.get(), system->lastError());     // update 'ears'
 							}
 						}
 					}
@@ -584,22 +520,21 @@ void SoundService::step(const Time::Interval& timeSinceLastStep)
 		garbageCollectSounds();
 	}
 
-	updateMasterChannelGroup(timeSinceLastStep);
+	updateMasterFade(timeSinceLastStep);
 	updateSoundChannels(timeSinceLastStep);
 
 	if (enabled())
 	{
-		FMOD_RESULT fmodResult = system->update();
-		if (FMOD_OK != fmodResult) // don't overlog during traces
+		if (!system->update()) // don't overlog during traces
 		{
-			checkResultNoThrow(fmodResult, "update", this, system.get());
+			checkBackendResultNoThrow(false, "update", this, system.get(), system->lastError());
 		}
 	}
 }
 
-void SoundService::updateMasterChannelGroup(const Time::Interval& timeSinceLastStep)
+void SoundService::updateMasterFade(const Time::Interval& timeSinceLastStep)
 {
-	if (!channelMaster || masterChannelFadeStatus == FADE_STATUS_NONE)
+	if (!system || masterChannelFadeStatus == FADE_STATUS_NONE)
 	{
 		return;
 	}
@@ -658,23 +593,35 @@ void SoundService::updateSoundChannels(const Time::Interval& timeSinceLastStep)
 
 void SoundService::getCpuStats(CpuStats& stats) const
 {
+	stats.dsp = 0;
+	stats.stream = 0;
+	stats.geometry = 0;
+	stats.update = 0;
+	stats.total = 0;
 	if (!system)
 	{
-		stats.dsp = 0;
-		stats.stream = 0;
-		stats.geometry = 0;
-		stats.update = 0;
-		stats.total = 0;
 		return;
 	}
 
+	// Backends without CPU counters (OpenAL) leave the zeroes above;
+	// the failure is not logged per stats refresh.
 	CpuStats stats100;
-	system->getCPUUsage(&stats100.dsp, &stats100.stream, &stats100.geometry, &stats100.update, &stats100.total);
+	if (!system->cpuUsagePercent(stats100.dsp, stats100.stream, stats100.geometry, stats100.update, stats100.total))
+	{
+		return;
+	}
 	stats.dsp = 0.01 * stats100.dsp;
 	stats.geometry = 0.01 * stats100.geometry;
 	stats.stream = 0.01 * stats100.stream;
 	stats.total = 0.01 * stats100.total;
 	stats.update = 0.01 * stats100.update;
+}
+
+bool SoundService::getMemoryStats(int& currentBytes, int& maxBytes) const
+{
+	if (!system)
+		return false;
+	return system->memoryStats(currentBytes, maxBytes);
 }
 
 void SoundService::getSoundStats(const LoadedSounds& sounds, unsigned int& numSounds, unsigned int& numUnusedSounds)
@@ -699,44 +646,27 @@ void SoundService::getChannelsPlaying(int& value) const
 	FASTLOG1(DFLog::SoundTrace, "SoundService::getChannelsPlaying(%p)", this);
 	value = 0;
 	if (system)
-		checkResultNoThrow(system->getChannelsPlaying(&value), "getChannelIsPlaying", this, system.get());
+		checkBackendResultNoThrow(system->channelsPlaying(value), "getChannelsPlaying", this, system.get(), system->lastError());
 }
 
 bool SoundService::isMuted()
 {
-	if (channelMaster)
+	if (system)
 	{
 		bool isMuted = false;
-		
-		FMOD::System* systemCheck = NULL;
-		FMOD_RESULT result = channelMaster->getSystemObject(&systemCheck);
-
-		if (result == FMOD_OK && systemCheck)
-		{
-			channelMaster->getMute(&isMuted);
-		}
-
-		return isMuted;
+		if (system->masterMuted(isMuted))
+			return isMuted;
 	}
-	else
-	{
-		return false;
-	}
+	return false;
 }
 
 void SoundService::muteAllChannels(bool mute)
 {
 	FASTLOG1(DFLog::SoundTrace, "SoundService::muteAllChannels(%p)", this);
 
-	if (channelMaster)
+	if (system)
 	{
-		FMOD::System* systemCheck = NULL;
-		FMOD_RESULT result = channelMaster->getSystemObject(&systemCheck);
-
-		if (result == FMOD_OK && systemCheck)
-		{
-			checkResult(channelMaster->setMute(mute), "setMute", this, channelMaster);
-		}
+		checkBackendResult(system->setMasterMuted(mute), "setMute", this, system.get(), system->lastError());
 	}
 }
 
@@ -750,14 +680,14 @@ void SoundService::gameSettingsChanged(const Reflection::PropertyDescriptor* pro
 
 void SoundService::setMasterVolume(float value)
 {
-	if (channelMaster)
+	if (system)
 	{
 		bool muted = false;
-		channelMaster->getMute(&muted);
+		system->masterMuted(muted);
 
 		if (!muted)
 		{
-			channelMaster->setVolume(value);
+			system->setMasterVolume(value);
 		}
 	}
 }
@@ -765,9 +695,9 @@ void SoundService::setMasterVolume(float value)
 float SoundService::getMasterVolume()
 {
 	float volume = -1;
-	if (channelMaster)
+	if (system)
 	{
-		channelMaster->getVolume(&volume);
+		system->masterVolume(volume);
 	}
 	return volume;
 }
@@ -855,34 +785,29 @@ shared_ptr<Sound> SoundService::loadSound(SoundId id, bool is3D)
 	return result;
 }
 
-void SoundService::checkResultNoThrow(FMOD_RESULT result, const char* fmodOperation, const void *rbxFmodParent, const void *fmodObject)
+void SoundService::checkBackendResultNoThrow(bool ok, const char* operation, const void *parent, const void *backendObject, const std::string& error)
 {
-    if (FMOD_OK != result)
+    if (!ok)
     {
         if (DebugSettings::singleton().soundWarnings || FLog::FMOD)
         {
-            char err[512];
-            strncpy(err, FMOD_ErrorString(result), 512);
             if (DebugSettings::singleton().soundWarnings)
             {
-                StandardOut::singleton()->printf(MESSAGE_WARNING, "FMOD %d: %s during %s", result, err, fmodOperation);
+                StandardOut::singleton()->printf(MESSAGE_WARNING, "Sound backend (%s) error during %s: %s", SoundBackend::backendName(), operation, error.c_str());
             }
-            writeFMODLog(err, fmodOperation, rbxFmodParent, fmodObject);
-            RBXASSERT(!FFlag::DebugBreakOnFMODErrors || FMOD_OK == result);
+            writeBackendLog(error.c_str(), operation, parent, backendObject);
+            RBXASSERT(!FFlag::DebugBreakOnFMODErrors || ok);
         }
     }
 }
 
-void SoundService::checkResult(FMOD_RESULT result, const char* fmodOperation, const void *rbxFmodParent, const void *fmodObject)
+void SoundService::checkBackendResult(bool ok, const char* operation, const void *parent, const void *backendObject, const std::string& error)
 {
-    if (FMOD_OK != result)
+    if (!ok)
     {
-        std::string message = RBX::format("FMOD %d: %s during %s", result, FMOD_ErrorString(result), fmodOperation);
+        std::string message = RBX::format("Sound backend (%s) error during %s: %s", SoundBackend::backendName(), operation, error.c_str());
         StandardOut::singleton()->print(MESSAGE_WARNING, message.c_str());
-        writeFMODLog(FMOD_ErrorString(result), fmodOperation, rbxFmodParent, fmodObject);
-        if (FMOD_OK != result)
-        {
-            throw std::runtime_error(message);
-        }
+        writeBackendLog(error.c_str(), operation, parent, backendObject);
+        throw std::runtime_error(message);
     }
 }

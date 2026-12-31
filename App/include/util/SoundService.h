@@ -10,15 +10,12 @@
 #include "Reflection/Event.h"
 #include "Util/IHasLocation.h"
 
-#include "fmod.h"
-#include "fmod.hpp"
-#include "fmod_errors.h"
+#include "Util/SoundBackend.h"
 
-
-
-#if FMOD_VERSION != 0x00010702
-#	error Wrong version of fmod.
-#endif
+// Phase 16: no FMOD headers (and no FMOD version pin) in this public
+// header any more. The backend behind SoundBackend::System is FMOD
+// 1.07.02 on Windows/Android/macOS, OpenAL Soft on Linux by default,
+// or the loudly-failing none backend; see Util/SoundBackend.h.
 
 
 namespace RBX 
@@ -89,7 +86,7 @@ namespace RBX
 			typedef DescribedCreatable<SoundService, Instance, sSoundService, Reflection::ClassDescriptor::PERSISTENT_HIDDEN> Super;
 			typedef boost::unordered_set<SoundChannel*> SoundChannels;
 			friend class SoundChannel;
-			shared_ptr<FMOD::System> system;
+			shared_ptr<SoundBackend::System> system;
 			typedef boost::unordered_map<SoundType, shared_ptr<SoundChannel> > StockSounds;
 			StockSounds stockSounds;
 			float  dopplerscale;
@@ -100,7 +97,9 @@ namespace RBX
 			shared_ptr<Instance> statsItem;
 			ReverbType ambientReverb;
 			SoundChannels soundChannels;
-			FMOD::ChannelGroup *channelMaster;
+			// Master volume/mute live inside the backend (FMOD
+			// master channel group / OpenAL listener gain); there
+			// is no master channel object to name here any more.
 
 			shared_ptr<SoundJob> soundJob;
 
@@ -117,13 +116,13 @@ namespace RBX
 			bool initialized;
 			bool muted;
 
-			void openFmod();
-			void closeFmod();
+			void openBackend();
+			void closeBackend();
 			void garbageCollectSounds();
 			static void gcSounds(LoadedSounds& sounds);
 			static void getSoundStats(const LoadedSounds& sounds, unsigned int& numSounds, unsigned int& numUnusedSounds);
 			void updateSoundChannels(const Time::Interval& timeSinceLastStep);
-			void updateMasterChannelGroup(const Time::Interval& timeSinceLastStep);
+			void updateMasterFade(const Time::Interval& timeSinceLastStep);
 
 			void update3DSettings();
 			void on3DSettingChanged(const Reflection::PropertyDescriptor&) { update3DSettings(); }
@@ -136,7 +135,7 @@ namespace RBX
 			/*override*/ void onServiceProvider(ServiceProvider* oldProvider, ServiceProvider* newProvider);
 
 		public:
-			static bool soundDisabled;		// Used to suppress all fmod calls by builds that don't play sound (like web service)
+			static bool soundDisabled;		// Used to suppress all backend calls by builds that don't play sound (like web service)
 
 			shared_ptr<Sound> loadSound(SoundId id, bool is3D);
 
@@ -145,10 +144,19 @@ namespace RBX
 			~SoundService();
 			void playSound(SoundType sound);
 
-			FMOD::DSP* createDSP(FMOD_DSP_DESCRIPTION &dspdesc);
+			// Backend-specific custom effect (was createDSP taking
+			// an FMOD_DSP_DESCRIPTION&). On FMOD, backendDescription
+			// must point at an FMOD_DSP_DESCRIPTION and the effect
+			// is attached to the master group; other backends
+			// return NULL and log why. Caller owns the effect.
+			SoundBackend::Effect* createCustomEffect(void* backendDescription);
 			int getSampleRate();
 
-			unsigned int getfmod_version() const;
+			// Backend version word where the backend has one
+			// (FMOD); 0 when it does not (OpenAL/none).
+			unsigned int getBackendVersion() const;
+			// Historical name kept for callers; same value.
+			unsigned int getfmod_version() const { return getBackendVersion(); }
 			void getSoundStats(unsigned int& numSounds, unsigned int& numUnusedSounds) const;
 			void getChannelsPlaying(int& value) const;
 			void muteAllChannels(bool mute);
@@ -165,7 +173,6 @@ namespace RBX
 
 			void gameSettingsChanged(const Reflection::PropertyDescriptor* propertyDescriptor);
 
-			FMOD::ChannelGroup* getMasterChannel() { return channelMaster; }
 
 			struct CpuStats
 			{
@@ -190,10 +197,17 @@ namespace RBX
 
             void step(const Time::Interval& timeSinceLastStep);
 
-            static void checkResultNoThrow(FMOD_RESULT result, const char* fmodOperation, const void *rbxFmodParent, const void *fmodObject);
-            static void checkResult(FMOD_RESULT result, const char* fmodOperation, const void *rbxFmodParent, const void *fmodObject);
+            // Backend error handling: ok=false logs (NoThrow) or
+            // throws (checkBackendResult) with the backend's own
+            // error string, replacing the FMOD_RESULT versions.
+            static void checkBackendResultNoThrow(bool ok, const char* operation, const void *parent, const void *backendObject, const std::string& error);
+            static void checkBackendResult(bool ok, const char* operation, const void *parent, const void *backendObject, const std::string& error);
 
-            static bool convert(const G3D::Vector3& src, FMOD_VECTOR& dst);
+            static bool convert(const G3D::Vector3& src, SoundBackend::Vec3& dst);
+
+            // Backend memory statistics where available; false when
+            // the backend exposes none (OpenAL/none).
+            bool getMemoryStats(int& currentBytes, int& maxBytes) const;
 		};
 
 
@@ -267,9 +281,9 @@ namespace RBX
             {
 				if (service->enabled())
 				{
-					this->formatValue(service->getfmod_version(), "fmod %08x", service->getfmod_version());
+					this->formatValue(service->getBackendVersion(), "%s %08x", SoundBackend::backendName(), service->getBackendVersion());
 					int a, b;
-					if (FMOD::Memory_GetStats(&a, &b)==FMOD_OK)
+					if (service->getMemoryStats(a, b))
 					{
 						currentalloced = (size_t) a;
 						maxalloced = (size_t) b;
