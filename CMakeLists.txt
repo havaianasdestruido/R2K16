@@ -1,6 +1,28 @@
-cmake_minimum_required(VERSION 3.5.0)
+# Desktop Linux needs CMake >= 3.12: Rendering/GfxCore/CMakeLists.txt
+# calls target_link_libraries(GfxCore PUBLIC OpenGL::EGL OpenGL::GL) on
+# an OBJECT library, which CMake only allows since 3.12, and the root
+# file links that OBJECT library into roblox below so those usage
+# requirements reach the final link line. Other platforms keep the
+# historical 3.5 floor so Android (old NDK-bundled CMake) and Windows
+# configure exactly as before, with no policy-default changes: raising
+# the floor unconditionally would flip every policy up to 3.12 to NEW
+# (CMP0063 visibility, CMP0072 FindOpenGL preference, ...) on platforms
+# that do not need it. CMAKE_SYSTEM_NAME is only set before project()
+# when a toolchain file sets it (Android/cross builds); a native build
+# has it empty here, so fall back to the host system name.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+   (NOT CMAKE_SYSTEM_NAME AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux"))
+  cmake_minimum_required(VERSION 3.12)
+else()
+  cmake_minimum_required(VERSION 3.5.0)
+endif()
 
-cmake_policy(SET CMP0194 OLD)
+# CMP0194 only exists in CMake >= 3.31; setting it unguarded makes
+# every older CMake fail at configure time, including the 3.12-3.30
+# range the Linux floor above now promises to support.
+if(POLICY CMP0194)
+  cmake_policy(SET CMP0194 OLD)
+endif()
 
 project(roblox C CXX ASM)
 
@@ -242,7 +264,24 @@ if(UNIX)
 endif(UNIX)
 
 string(STRIP "${DEPENDENCIES}" deps_strip_str)
-target_link_libraries(roblox
-  ${RBX_LINKER_DEPENDENCY_FLAGS} ${deps_strip_str}
-  ${RBX_LINUX_LINK_LIBRARIES})
+if(RBX_LINUX)
+  # Keyword signature (Linux only; plain and keyword signatures cannot
+  # be mixed on one target, and other platforms keep the plain call
+  # below byte-identical). Linking the GfxCore OBJECT library itself,
+  # not only $<TARGET_OBJECTS:GfxCore> in the source list above, is
+  # what propagates its PUBLIC usage requirements (OpenGL::EGL /
+  # OpenGL::GL from Rendering/GfxCore/CMakeLists.txt) onto this link
+  # line; $<TARGET_OBJECTS:...> alone propagates nothing, which left
+  # ContextGLLinux's EGL symbols to resolve by luck at load time.
+  # CMake deduplicates the objects, so GfxCore is not linked twice.
+  # This is the other half of the CMake >= 3.12 floor at the top.
+  target_link_libraries(roblox PRIVATE
+    ${RBX_LINKER_DEPENDENCY_FLAGS} ${deps_strip_str}
+    ${RBX_LINUX_LINK_LIBRARIES}
+    GfxCore)
+else()
+  target_link_libraries(roblox
+    ${RBX_LINKER_DEPENDENCY_FLAGS} ${deps_strip_str}
+    ${RBX_LINUX_LINK_LIBRARIES})
+endif()
 
