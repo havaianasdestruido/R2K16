@@ -14,6 +14,8 @@ list(APPEND HEADERS CountersClient.h)
 list(APPEND HEADERS CookiesEngine.h)
 list(APPEND HEADERS StringConv.h)
 list(APPEND HEADERS RobloxServicesTools.h)
+list(APPEND HEADERS InfluxDbHelper.h)
+list(APPEND HEADERS SDLGameController.h)
 
 list(APPEND SOURCES format_string.cpp)
 list(APPEND SOURCES Win/CookiesEngine.cpp)
@@ -25,6 +27,8 @@ list(APPEND SOURCES StringConv.cpp)
 list(APPEND SOURCES DataModelEmptySerialize.cpp)
 list(APPEND SOURCES SimpleJSON.cpp)
 list(APPEND SOURCES Mac/CookiesEngine.cpp)
+list(APPEND SOURCES InfluxDbHelper.cpp)
+list(APPEND SOURCES SDLGameController.cpp)
 
 # Will not be built, but it will list all project files in the IDE.
 add_custom_target(ClientShared_unbuilt SOURCES ${SOURCES} ${HEADERS})
