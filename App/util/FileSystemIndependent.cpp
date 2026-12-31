@@ -21,6 +21,10 @@
 
 #include "util/Guid.h"
 
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+#include "rbx/Linux/XdgPathsLinux.h"
+#endif
+
 DYNAMIC_FASTFLAGVARIABLE(LogFileSystem, false)
 DYNAMIC_FASTFLAGVARIABLE(FileSystemGetCacheDirectoryLikeAndroid, false)
 
@@ -69,6 +73,48 @@ boost::filesystem::path getBaseCacheDirectory(bool create)
 #ifdef __ANDROID__
     RBXASSERT(!JNI::fileSystemCacheDir.empty());
     return JNI::fileSystemCacheDir;
+#elif defined(RBX_LINUX)
+    // Phase 23: the cache lives under $XDG_CACHE_HOME/Roblox, not in
+    // the shared temp directory. Same contract as below: a missing
+    // directory with create=false (or an unresolvable XDG cache base)
+    // is an empty path, and the resolved path is cached.
+    static rbx::atomic<int> caching;
+    static boost::filesystem::path cachedResult;
+
+    if (!cachedResult.empty())
+    {
+        return cachedResult;
+    }
+
+    const std::string cacheDir =
+        RBX::SystemUtil::Linux::appCacheDir("Roblox");
+    if (cacheDir.empty())
+    {
+        return "";
+    }
+    boost::filesystem::path path(cacheDir);
+
+    if (!boost::filesystem::exists(path))
+    {
+        if (create)
+        {
+            if (!RBX::SystemUtil::Linux::ensureDirectory(cacheDir))
+            {
+                return "";
+            }
+        }
+        else
+        {
+            return "";
+        }
+    }
+
+    if (caching.compare_and_swap(1, 0) == 0)
+    {
+        cachedResult = path;
+    }
+
+    return path;
 #else
     static rbx::atomic<int> caching;
     static boost::filesystem::path cachedResult;

@@ -62,6 +62,10 @@ elseif(APPLE)
   if (NOT APPLE_IOS)
     list(APPEND SOURCES v8datamodel/SleepingJob.cpp)
   endif(NOT APPLE_IOS)
+elseif(RBX_LINUX)
+  # Phase 23: getUserDirectory/getLogsDirectory on XDG (the Win32,
+  # Darwin and Android implementations above are the other branches).
+  list(APPEND SOURCES util/Linux/FileSystem.cpp)
 endif(ANDROID)
 
 list(APPEND HEADERS include/lua/lua.hpp)
