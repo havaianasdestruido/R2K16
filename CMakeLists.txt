@@ -67,6 +67,17 @@ if(RBX_LINUX)
   # roblox link line below (imported targets are directory-scoped).
   # Android keeps including Curl in its own block further down.
   include(Curl)
+  # zlib has no cmake/Modules wrapper; find it here so its headers are
+  # on the global include path before subdirectories are added, like
+  # the other system dependencies. Guarded with TARGET so older CMake
+  # without ZLIB::ZLIB falls back to the legacy variable list.
+  find_package(ZLIB REQUIRED)
+  include_directories(${ZLIB_INCLUDE_DIRS})
+  if(TARGET ZLIB::ZLIB)
+    set(RBX_ZLIB_LINK_LIBRARIES ZLIB::ZLIB)
+  else()
+    set(RBX_ZLIB_LINK_LIBRARIES ${ZLIB_LIBRARIES})
+  endif()
 endif()
 
 if(NOT RBX_SETTINGS_INITIALIZED)
@@ -165,7 +176,8 @@ if(UNIX)
       ${RBX_BOOST_LINK_LIBRARIES}
       ${RBX_OPENSSL_LINK_LIBRARIES}
       ${RBX_CURL_LINK_LIBRARIES}
-      ${RBX_SDL2_LINK_LIBRARIES})
+      ${RBX_SDL2_LINK_LIBRARIES}
+      ${RBX_ZLIB_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
@@ -180,7 +192,10 @@ if(UNIX)
     endif()
   endif()
   
-  set(DEPENDENCIES "${DEPENDENCIES} -lz")
+  # Linux links zlib via ZLIB::ZLIB above; other UNIX platforms keep -lz.
+  if(NOT RBX_LINUX)
+    set(DEPENDENCIES "${DEPENDENCIES} -lz")
+  endif()
 endif(UNIX)
 
 set(RBX_OBJECT_LIBRARIES
