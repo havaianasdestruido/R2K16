@@ -9,12 +9,29 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # pull the headers in transitively). Without COMPONENTS,
   # find_package(Boost) finds headers only and there is nothing to link
   # (Phase 10).
+  # CMake >= 3.30 removed the FindBoost module (CMP0167); without this,
+  # a project whose cmake_minimum_required predates 3.30 gets a dev
+  # warning on every configure and relies on the unset-policy fallback
+  # to reach BoostConfig.cmake. Opt into config mode explicitly where
+  # the policy exists; older CMake keeps FindBoost, which still works
+  # with the component list above.
+  if(POLICY CMP0167)
+    cmake_policy(SET CMP0167 NEW)
+  endif()
   find_package(Boost REQUIRED COMPONENTS
     chrono iostreams filesystem thread)
-  if(NOT Boost_INCLUDE_DIRS AND TARGET Boost::boost)
+  if(NOT Boost_INCLUDE_DIRS AND
+     (TARGET Boost::headers OR TARGET Boost::boost))
     # BoostConfig.cmake (config mode) may not set Boost_INCLUDE_DIRS.
-    get_target_property(_rbx_boost_include_dirs Boost::boost
-      INTERFACE_INCLUDE_DIRECTORIES)
+    # The header target is Boost::headers in current Boost, with
+    # Boost::boost kept as a compatibility alias; accept either.
+    if(TARGET Boost::headers)
+      set(_rbx_boost_header_target Boost::headers)
+    else()
+      set(_rbx_boost_header_target Boost::boost)
+    endif()
+    get_target_property(_rbx_boost_include_dirs
+      ${_rbx_boost_header_target} INTERFACE_INCLUDE_DIRECTORIES)
     if(_rbx_boost_include_dirs)
       set(Boost_INCLUDE_DIRS ${_rbx_boost_include_dirs})
     endif()
