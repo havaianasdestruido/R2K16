@@ -70,6 +70,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     endif()
     set(RBX_SDL2_LINK_LIBRARIES ${RBX_SDL2_PC_LIBRARIES})
   endif()
+
+  if(NOT RBX_SDL2_LINK_LIBRARIES)
+    # Headers were found above but no linkable SDL2 was: a config
+    # package that sets include dirs without the SDL2::SDL2 target or
+    # SDL2_LIBRARIES (and no pkg-config fallback, which is only tried
+    # when include dirs are missing). Fail at configure with the cause
+    # instead of leaving roblox to fail at link with undefined SDL_*
+    # symbols and no hint which package was picked up.
+    message(FATAL_ERROR
+      "SDL2 headers found but no SDL2 library to link: the SDL2 CMake "
+      "config package provided neither the SDL2::SDL2 target nor "
+      "SDL2_LIBRARIES, and no sdl2 pkg-config module was used. Install "
+      "the system SDL2 development package (libsdl2-dev / sdl2 / "
+      "SDL2-devel, see docs/linux-dependencies.md).")
+  endif()
 else()
   file(TO_CMAKE_PATH "${CONTRIB_PATH}/SDL2" sdl2_ROOT)
   include_directories("${sdl2_ROOT}/include")
