@@ -1,11 +1,31 @@
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  # System oneTBB (libtbb-dev / tbb-devel). Headers live in the system
-  # include path; nothing to add here. See PHASES.md Phase 14.
+  # System oneTBB (libtbb-dev / onetbb / tbb-devel). Phase 14: find AND
+  # link it. Previously this only searched for headers and warned, so a
+  # missing oneTBB surfaced as a compile/link error much later; now
+  # configure fails here with the package to install.
   find_path(RBX_TBB_INCLUDE_DIR tbb/tbb.h)
   if(RBX_TBB_INCLUDE_DIR)
     include_directories("${RBX_TBB_INCLUDE_DIR}")
   else()
-    message(WARNING "oneTBB headers not found; install libtbb-dev (Phase 14)")
+    message(FATAL_ERROR
+      "oneTBB headers not found; install libtbb-dev (Phase 14)")
+  endif()
+  # oneTBB ships TBBConfig.cmake defining the TBB::tbb imported target.
+  # CONFIG mode is explicit so this file (tbb.cmake) can never be mistaken
+  # for a FindTBB module. A distro TBB without a config package falls back
+  # to a plain library search. The result is exposed as
+  # RBX_TBB_LINK_LIBRARIES for the root CMakeLists.txt to link into roblox.
+  find_package(TBB CONFIG QUIET)
+  if(TARGET TBB::tbb)
+    set(RBX_TBB_LINK_LIBRARIES TBB::tbb)
+  else()
+    find_library(RBX_TBB_LIBRARY NAMES tbb)
+    if(RBX_TBB_LIBRARY)
+      set(RBX_TBB_LINK_LIBRARIES ${RBX_TBB_LIBRARY})
+    else()
+      message(FATAL_ERROR
+        "oneTBB library not found; install libtbb-dev (Phase 14)")
+    endif()
   endif()
 elseif(UNIX)  # historical behaviour for Android/macOS contrib builds
   include_directories("${CONTRIB_PATH}/TBB/tbb_mac_30_056/include")
