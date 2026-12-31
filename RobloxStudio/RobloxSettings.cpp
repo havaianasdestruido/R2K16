@@ -26,6 +26,29 @@
     #include "RobloxStudioVersion.h"
 #endif
 
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+    // Phase 23: Studio settings/paths on XDG, no registry emulation.
+    #include "rbx/Linux/XdgPathsLinux.h"
+
+    namespace
+    {
+    // $XDG_CONFIG_HOME/RobloxStudio/RobloxSettings.ini, creating the
+    // config directory chain. Empty when the XDG config directory
+    // cannot be resolved or created: the QSettings built from it then
+    // reports an access error instead of silently writing somewhere
+    // nobody chose (the old default QSettings() depended on global
+    // organization/application names that nothing in the Studio entry
+    // points sets).
+    QString studioSettingsFilePath()
+    {
+        std::string configDir;
+        if (!RBX::SystemUtil::Linux::ensureAppConfigDir("RobloxStudio", configDir))
+            return QString();
+        return QString::fromStdString(configDir + "/RobloxSettings.ini");
+    }
+    } // namespace
+#endif
+
 AppSettings& AppSettings::instance()
 {			
 	static AppSettings singleton;
@@ -79,15 +102,25 @@ AppSettings::AppSettings()
 
 #ifdef _WIN32
 	m_tempLocation = QDir::homePath() + "/AppData/Local/Roblox";
+#elif defined(RBX_LINUX) && !defined(__ANDROID__)
+	// Same per-user application-data semantics as the Windows
+	// AppData/Local path above, on XDG: $XDG_DATA_HOME/Roblox. Empty
+	// when no XDG data directory can be resolved; nothing is created
+	// at a fabricated location then.
+	m_tempLocation = QString::fromStdString(RBX::SystemUtil::Linux::appDataDir("Roblox"));
 #else
 	m_tempLocation = QDesktopServices::storageLocation(QDesktopServices::DocumentsLocation) + "/Roblox";
 #endif
-	if(!QFile::exists(m_tempLocation))
+	if(!m_tempLocation.isEmpty() && !QFile::exists(m_tempLocation))
 		QDir().mkpath(m_tempLocation);
 }
 
 RobloxSettings::RobloxSettings()
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+:QSettings(studioSettingsFilePath(), QSettings::IniFormat)
+#else
 :QSettings()
+#endif
 {
 }
 
@@ -142,6 +175,10 @@ QString RobloxSettings::getVersionString()
 #ifdef _WIN32
 	version = VER_FILEVERSION_STR;
 	version.replace(',','.');
+#elif defined(RBX_LINUX) && !defined(__ANDROID__)
+	// No plist and no version resource on Linux yet: report no version
+	// instead of reading a Mac bundle path that does not exist here.
+	version = QString();
 #else
 	QString plistPath = QApplication::applicationDirPath() + "/../info.plist";
 	QSettings settings(plistPath, QSettings::NativeFormat);
