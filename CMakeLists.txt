@@ -4,6 +4,14 @@ cmake_policy(SET CMP0194 OLD)
 
 project(roblox C CXX ASM)
 
+# Linux desktop is a first-class target on the linux-main branch
+# (see PHASES.md). RBX_LINUX guards every Linux-specific patch so the
+# Windows/Android/macOS builds stay byte-identical.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(RBX_LINUX ON)
+  add_definitions(-DRBX_LINUX)
+endif()
+
 if(NOT UNIX)
   message(WARNING "Unsupported platform.")
 endif(NOT UNIX)
@@ -109,7 +117,9 @@ add_subdirectory(Base)
 add_subdirectory(Rendering)
 add_subdirectory(Network)
 add_subdirectory(App)
-add_subdirectory(Android)
+if(ANDROID)
+  add_subdirectory(Android)
+endif()
 add_subdirectory(App.BulletPhysics)
 
 # Configure platform's external dependencies.
@@ -129,20 +139,27 @@ if(UNIX)
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
     set(DEPENDENCIES "${DEPENDENCIES} -lEGL")
     set(DEPENDENCIES "${DEPENDENCIES} -llog")
+  elseif(RBX_LINUX)
+    # Desktop GL + X11 for now; the EGL/Wayland context is Phase 40/96.
+    set(DEPENDENCIES "${DEPENDENCIES} -lGL -lX11 -ldl -lpthread -lrt")
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
 
-  if(RBX_BUILD_TYPE MATCHES "release")
-    set(DEPENDENCIES "${DEPENDENCIES} -lfmod")
-  else()
-    set(DEPENDENCIES "${DEPENDENCIES} -lfmodL")
+  # No Linux FMOD binary exists in this repo (Phase 15/16 decides the audio
+  # backend), so never ask the Linux linker for -lfmod.
+  if(NOT RBX_LINUX)
+    if(RBX_BUILD_TYPE MATCHES "release")
+      set(DEPENDENCIES "${DEPENDENCIES} -lfmod")
+    else()
+      set(DEPENDENCIES "${DEPENDENCIES} -lfmodL")
+    endif()
   endif()
   
   set(DEPENDENCIES "${DEPENDENCIES} -lz")
 endif(UNIX)
 
-add_library(roblox SHARED
+set(RBX_OBJECT_LIBRARIES
   $<TARGET_OBJECTS:boost>
   $<TARGET_OBJECTS:Base>
   # Log.cpp is part of the Base object library (add_subdirectory(Log) is
@@ -156,8 +173,11 @@ add_library(roblox SHARED
   $<TARGET_OBJECTS:GfxBase>
   $<TARGET_OBJECTS:GfxCore>
   $<TARGET_OBJECTS:GfxRender>
-  $<TARGET_OBJECTS:Android>
   $<TARGET_OBJECTS:App.BulletPhysics>)
+if(ANDROID)
+  list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:Android>)
+endif()
+add_library(roblox SHARED ${RBX_OBJECT_LIBRARIES})
 set_target_properties(roblox PROPERTIES LINKER_LANGUAGE CXX)
 
 # Setup linker flag.
@@ -168,3 +188,4 @@ endif(UNIX)
 string(STRIP "${DEPENDENCIES}" deps_strip_str)
 target_link_libraries(roblox
   ${RBX_LINKER_DEPENDENCY_FLAGS} ${deps_strip_str})
+
