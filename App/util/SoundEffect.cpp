@@ -3,7 +3,8 @@
 #include "Util/SoundEffect.h"
 #include "Util/SoundChannel.h"
 #include "Util/SoundService.h"
-#include "fmod_dsp_effects.h"
+// No backend headers here (Phase 16): effects are created through
+// SoundBackend::System.
 
 namespace RBX { namespace Soundscape {
 
@@ -16,15 +17,15 @@ static Reflection::PropDescriptor<SoundEffect, int> prop_priority("Priority", ca
 static Reflection::PropDescriptor<DistortionSoundEffect, float> prop_level("Level", category_Data, &DistortionSoundEffect::getLevel, &DistortionSoundEffect::setLevel);
 REFLECTION_END();
 
-SoundEffect::SoundEffect() : enabled(true), priority(0), dsp(NULL) {}
-SoundEffect::~SoundEffect() { RBXASSERT(!dsp); }
+SoundEffect::SoundEffect() : enabled(true), priority(0), effect(NULL) {}
+SoundEffect::~SoundEffect() { RBXASSERT(!effect); }
 
 void SoundEffect::setEnabled(bool value)
 {
     if (enabled == value) return;
     enabled = value;
-    if (dsp)
-        SoundService::checkResultNoThrow(dsp->setBypass(!enabled), "setBypass", this, dsp);
+    if (effect)
+        SoundService::checkBackendResultNoThrow(effect->setBypass(!enabled), "setBypass", this, effect, effect->lastError());
     raiseChanged(prop_enabled);
 }
 
@@ -37,30 +38,39 @@ void SoundEffect::setPriority(int value)
     raiseChanged(prop_priority);
 }
 
-void SoundEffect::attach(FMOD::System* system, FMOD::Channel* channel)
+void SoundEffect::attach(SoundBackend::System* system, SoundBackend::Channel* channel)
 {
-    RBXASSERT(!dsp);
+    RBXASSERT(!effect);
     if (!system || !channel) return;
-    dsp = createDSP(system);
-    if (!dsp) return;
-    FMOD_RESULT result = dsp->setBypass(!enabled);
-    if (result == FMOD_OK)
-        result = channel->addDSP(FMOD_CHANNELCONTROL_DSP_HEAD, dsp);
-    if (result != FMOD_OK)
+    effect = createEffect(system);
+    if (!effect)
     {
-        SoundService::checkResultNoThrow(result, "attach sound effect", this, dsp);
-        SoundService::checkResultNoThrow(dsp->release(), "release sound effect", this, dsp);
-        dsp = NULL;
+        // Fail loudly: a DistortionSoundEffect that silently plays
+        // dry (e.g. OpenAL before EFX parity) is exactly the fake
+        // success Phase 16 forbids. The sound still plays.
+        SoundService::checkBackendResultNoThrow(false, "create sound effect", this, system, system->lastError());
+        return;
+    }
+    bool ok = effect->setBypass(!enabled);
+    if (ok)
+        ok = channel->addEffect(effect);
+    if (!ok)
+    {
+        SoundService::checkBackendResultNoThrow(false, "attach sound effect", this, effect, channel->lastError().empty() ? effect->lastError() : channel->lastError());
+        effect->release();
+        delete effect;
+        effect = NULL;
     }
 }
 
-void SoundEffect::detach(FMOD::Channel* channel)
+void SoundEffect::detach(SoundBackend::Channel* channel)
 {
-    if (!dsp) return;
+    if (!effect) return;
     if (channel)
-        SoundService::checkResultNoThrow(channel->removeDSP(dsp), "remove sound effect", this, dsp);
-    SoundService::checkResultNoThrow(dsp->release(), "release sound effect", this, dsp);
-    dsp = NULL;
+        SoundService::checkBackendResultNoThrow(channel->removeEffect(effect), "remove sound effect", this, effect, channel->lastError());
+    SoundService::checkBackendResultNoThrow(effect->release(), "release sound effect", this, effect, effect->lastError());
+    delete effect;
+    effect = NULL;
 }
 
 DistortionSoundEffect::DistortionSoundEffect() : level(0.75f)
@@ -70,28 +80,21 @@ DistortionSoundEffect::DistortionSoundEffect() : level(0.75f)
 
 void DistortionSoundEffect::setLevel(float value)
 {
-    // Reject NaN as well as clamping values to the range supported by FMOD.
+    // Reject NaN as well as clamping values to the supported range.
     if (value != value) return;
     value = G3D::clamp(value, 0.0f, 1.0f);
     if (level == value) return;
     level = value;
-    if (getDSP())
-        SoundService::checkResultNoThrow(getDSP()->setParameterFloat(FMOD_DSP_DISTORTION_LEVEL, level), "set distortion level", this, getDSP());
+    if (getEffect())
+        SoundService::checkBackendResultNoThrow(getEffect()->setDistortionLevel(level), "set distortion level", this, getEffect(), getEffect()->lastError());
     raiseChanged(prop_level);
 }
 
-FMOD::DSP* DistortionSoundEffect::createDSP(FMOD::System* system)
+SoundBackend::Effect* DistortionSoundEffect::createEffect(SoundBackend::System* system)
 {
-    FMOD::DSP* result = NULL;
-    FMOD_RESULT status = system->createDSPByType(FMOD_DSP_TYPE_DISTORTION, &result);
-    if (status == FMOD_OK)
-        status = result->setParameterFloat(FMOD_DSP_DISTORTION_LEVEL, level);
-    if (status != FMOD_OK)
-    {
-        SoundService::checkResultNoThrow(status, "create distortion effect", this, result);
-        if (result) result->release();
-        return NULL;
-    }
+    SoundBackend::Effect* result = NULL;
+    if (!system->createDistortionEffect(level, &result))
+        return NULL; // reason in system->lastError(), logged by attach()
     return result;
 }
 

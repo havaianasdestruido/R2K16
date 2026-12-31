@@ -2,8 +2,7 @@
 #pragma once
 
 #include "v8tree/Instance.h"
-
-namespace FMOD { class Channel; class DSP; class System; }
+#include "Util/SoundBackend.h"
 
 namespace RBX { namespace Soundscape {
 
@@ -16,11 +15,15 @@ class SoundEffect : public DescribedNonCreatable<SoundEffect, Instance, sSoundEf
     typedef DescribedNonCreatable<SoundEffect, Instance, sSoundEffect> Super;
     bool enabled;
     int priority;
-    FMOD::DSP* dsp;
+    SoundBackend::Effect* effect;
 
 protected:
-    virtual FMOD::DSP* createDSP(FMOD::System* system) = 0;
-    FMOD::DSP* getDSP() const { return dsp; }
+    // Creates the backend effect, or returns NULL (with the reason
+    // in system->lastError()) when the backend cannot provide it --
+    // e.g. distortion on OpenAL until EFX parity lands. attach()
+    // logs that failure instead of silently playing dry.
+    virtual SoundBackend::Effect* createEffect(SoundBackend::System* system) = 0;
+    SoundBackend::Effect* getEffect() const { return effect; }
 
 public:
     SoundEffect();
@@ -30,15 +33,15 @@ public:
     int getPriority() const { return priority; }
     void setPriority(int value);
 
-    void attach(FMOD::System* system, FMOD::Channel* channel);
-    void detach(FMOD::Channel* channel);
+    void attach(SoundBackend::System* system, SoundBackend::Channel* channel);
+    void detach(SoundBackend::Channel* channel);
 };
 
 class DistortionSoundEffect : public DescribedCreatable<DistortionSoundEffect, SoundEffect, sDistortionSoundEffect>
 {
     float level;
 protected:
-    virtual FMOD::DSP* createDSP(FMOD::System* system);
+    virtual SoundBackend::Effect* createEffect(SoundBackend::System* system);
 public:
     DistortionSoundEffect();
     float getLevel() const { return level; }
