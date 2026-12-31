@@ -3,9 +3,9 @@
 #pragma once
 
 #include <queue>
-#include "rbx/boost.hpp"
+#include "rbx/Boost.hpp"
 #include "rbx/Thread.hpp"
-#include "rbx/rbxtime.h"
+#include "rbx/rbxTime.h"
 #include "rbx/atomic.h"
 #include "boost/shared_ptr.hpp"
 #include "boost/noncopyable.hpp"
