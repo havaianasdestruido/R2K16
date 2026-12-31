@@ -55,6 +55,16 @@ complete Linux rendering/OS support, packages shipped.
   Windows/macOS performance for Linux convenience needs a strong reason
   written in the commit.
 
+- **Compiler order: GCC first, Clang after.** The Linux port is built with
+  GCC until these phases are done (distro default, most tolerant with the
+  legacy C++11 codebase, stability first). Once the GCC build is complete,
+  a **separate follow-up plan, `CLANG-PHASES.md` (phases 0-50)**, brings
+  the whole codebase to compile cleanly with Clang, using its stricter
+  diagnostics as a correction pass. That plan focuses on **Linux and
+  macOS** (Clang is the Xcode compiler, so it bridges the two); Windows
+  with clang-cl is included only if it is not a headache, otherwise it is
+  dropped without blocking the rest.
+
 ## Where we start (audited 2026-12-31, from `main` @ `026d2bcb`)
 
 - Root `CMakeLists.txt` is an Android/iOS build wearing a UNIX costume:
