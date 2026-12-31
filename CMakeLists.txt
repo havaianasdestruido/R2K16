@@ -152,6 +152,30 @@ if(RBX_LINUX AND NOT ANDROID)
   else()
     set(RBX_X11_LINK_LIBRARIES ${X11_X11_LIB})
   endif()
+  # libc companions, formerly raw -lpthread/-ldl/-lrt in the
+  # DEPENDENCIES string below. Threads::Threads (FindThreads) carries
+  # the -pthread compile/link flags properly instead of only the
+  # library; ${CMAKE_DL_LIBS} is dl where dlopen needs its own
+  # library and may be empty where it lives in libc, so it must stay
+  # a possibly-empty list entry rather than a hard -ldl. There is no
+  # imported target for librt: discover it with find_library and link
+  # the found path; not finding it is not fatal for the same merged-
+  # into-libc reason (clock_gettime & friends need no extra library
+  # there), while on older glibc the archive is found and linked
+  # exactly as -lrt was.
+  find_package(Threads REQUIRED)
+  if(TARGET Threads::Threads)
+    set(RBX_THREADS_LINK_LIBRARIES Threads::Threads)
+  else()
+    set(RBX_THREADS_LINK_LIBRARIES ${CMAKE_THREAD_LIBS_INIT})
+  endif()
+  set(RBX_DL_LINK_LIBRARIES ${CMAKE_DL_LIBS})
+  find_library(RBX_RT_LIBRARY NAMES rt)
+  if(RBX_RT_LIBRARY)
+    set(RBX_RT_LINK_LIBRARIES ${RBX_RT_LIBRARY})
+  else()
+    set(RBX_RT_LINK_LIBRARIES "")
+  endif()
 endif()
 
 if(NOT RBX_SETTINGS_INITIALIZED)
@@ -245,10 +269,11 @@ if(UNIX)
     set(DEPENDENCIES "${DEPENDENCIES} -llog")
   elseif(RBX_LINUX)
     # Desktop GL + X11 for now; the EGL/Wayland context is Phase 40/96.
-    # GL and Xlib are linked as OpenGL::GL / X11::X11 via
-    # RBX_OPENGL_LINK_LIBRARIES / RBX_X11_LINK_LIBRARIES (found in the
-    # root scope above), not as raw -lGL/-lX11 here.
-    set(DEPENDENCIES "${DEPENDENCIES} -ldl -lpthread -lrt")
+    # Nothing is appended to DEPENDENCIES here anymore: GL, Xlib and
+    # the libc companions are linked as OpenGL::GL, X11::X11,
+    # Threads::Threads, ${CMAKE_DL_LIBS} and the discovered librt via
+    # the RBX_*_LINK_LIBRARIES lists aggregated below (found in the
+    # root scope above), not as raw -lGL/-lX11/-ldl/-lpthread/-lrt.
     # System libraries are linked as imported targets (or legacy library
     # lists on old CMake), so they cannot go in the DEPENDENCIES string
     # above. Each cmake/Modules/<dep>.cmake exposes
@@ -265,7 +290,10 @@ if(UNIX)
       ${RBX_TBB_LINK_LIBRARIES}
       ${RBX_OPENAL_LINK_LIBRARIES}
       ${RBX_OPENGL_LINK_LIBRARIES}
-      ${RBX_X11_LINK_LIBRARIES})
+      ${RBX_X11_LINK_LIBRARIES}
+      ${RBX_THREADS_LINK_LIBRARIES}
+      ${RBX_DL_LINK_LIBRARIES}
+      ${RBX_RT_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
