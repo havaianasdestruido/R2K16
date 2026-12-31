@@ -110,7 +110,12 @@ if(WIN32)
   #add_subdirectory(DeviceCaps)
 endif(WIN32)
 
-add_subdirectory(boostlibs)
+# Linux links the system Boost libraries (cmake/Modules/Boost.cmake);
+# boostlibs compiles vendored Boost sources, which do not exist in a
+# distro Boost install, so it is skipped there. Other platforms keep it.
+if(NOT RBX_LINUX)
+  add_subdirectory(boostlibs)
+endif()
 add_subdirectory(ClientShared)
 add_subdirectory(Base)
 #add_subdirectory(Log)
@@ -142,6 +147,15 @@ if(UNIX)
   elseif(RBX_LINUX)
     # Desktop GL + X11 for now; the EGL/Wayland context is Phase 40/96.
     set(DEPENDENCIES "${DEPENDENCIES} -lGL -lX11 -ldl -lpthread -lrt")
+    # System libraries are linked as imported targets (or legacy library
+    # lists on old CMake), so they cannot go in the DEPENDENCIES string
+    # above. Each cmake/Modules/<dep>.cmake exposes
+    # RBX_<DEP>_LINK_LIBRARIES and the root aggregates them here for the
+    # roblox target. The modules are included in the root scope above
+    # because imported targets are directory-scoped: a target found only
+    # inside a subdirectory would not be visible to this link line.
+    set(RBX_LINUX_LINK_LIBRARIES
+      ${RBX_BOOST_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
@@ -160,7 +174,6 @@ if(UNIX)
 endif(UNIX)
 
 set(RBX_OBJECT_LIBRARIES
-  $<TARGET_OBJECTS:boost>
   $<TARGET_OBJECTS:Base>
   # Log.cpp is part of the Base object library (add_subdirectory(Log) is
   # disabled); referring to a non-existent "Log" OBJECT target makes modern
@@ -174,6 +187,10 @@ set(RBX_OBJECT_LIBRARIES
   $<TARGET_OBJECTS:GfxCore>
   $<TARGET_OBJECTS:GfxRender>
   $<TARGET_OBJECTS:App.BulletPhysics>)
+if(NOT RBX_LINUX)
+  # Vendored Boost object library; Linux links system Boost instead.
+  list(INSERT RBX_OBJECT_LIBRARIES 0 $<TARGET_OBJECTS:boost>)
+endif()
 if(ANDROID)
   list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:Android>)
 endif()
@@ -187,5 +204,6 @@ endif(UNIX)
 
 string(STRIP "${DEPENDENCIES}" deps_strip_str)
 target_link_libraries(roblox
-  ${RBX_LINKER_DEPENDENCY_FLAGS} ${deps_strip_str})
+  ${RBX_LINKER_DEPENDENCY_FLAGS} ${deps_strip_str}
+  ${RBX_LINUX_LINK_LIBRARIES})
 

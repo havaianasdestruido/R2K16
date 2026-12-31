@@ -1,8 +1,42 @@
 # Linux: system Boost (distro package). Other platforms keep the contrib tree.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  find_package(Boost REQUIRED)
+  # Components are exactly the ones boostlibs compiles from the vendored
+  # tree on other platforms. Without COMPONENTS, find_package(Boost) finds
+  # headers only and there is nothing to link (Phase 10).
+  find_package(Boost REQUIRED COMPONENTS
+    chrono iostreams signals filesystem thread system)
+  if(NOT Boost_INCLUDE_DIRS AND TARGET Boost::boost)
+    # BoostConfig.cmake (config mode) may not set Boost_INCLUDE_DIRS.
+    get_target_property(_rbx_boost_include_dirs Boost::boost
+      INTERFACE_INCLUDE_DIRECTORIES)
+    if(_rbx_boost_include_dirs)
+      set(Boost_INCLUDE_DIRS ${_rbx_boost_include_dirs})
+    endif()
+  endif()
   include_directories(${Boost_INCLUDE_DIRS})
+  # Kept for compatibility with anything reading boost_ROOT. On Linux this
+  # is the system include directory, NOT a vendored source tree, so
+  # ${boost_ROOT}/libs/... paths do not exist (boostlibs is skipped on
+  # Linux in the root CMakeLists.txt).
   set(boost_ROOT "${Boost_INCLUDE_DIRS}")
+  # Link list for the root CMakeLists.txt to add to the roblox target.
+  # Boost::<component> imported targets exist since CMake 3.5, which is
+  # this project's minimum; fall back to Boost_LIBRARIES if any target is
+  # missing (all-or-nothing, so a component is never silently dropped).
+  set(RBX_BOOST_LINK_LIBRARIES "")
+  set(_rbx_boost_targets_found TRUE)
+  foreach(_rbx_boost_component
+      chrono iostreams signals filesystem thread system)
+    if(TARGET Boost::${_rbx_boost_component})
+      list(APPEND RBX_BOOST_LINK_LIBRARIES
+        Boost::${_rbx_boost_component})
+    else()
+      set(_rbx_boost_targets_found FALSE)
+    endif()
+  endforeach()
+  if(NOT _rbx_boost_targets_found)
+    set(RBX_BOOST_LINK_LIBRARIES ${Boost_LIBRARIES})
+  endif()
 else()
   file(TO_CMAKE_PATH "${CONTRIB_PATH}/boost_1_55_0" boost_ROOT)
   include_directories("${boost_ROOT}/include")
