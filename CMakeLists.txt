@@ -137,6 +137,21 @@ if(RBX_LINUX AND NOT ANDROID)
   else()
     set(RBX_OPENGL_LINK_LIBRARIES ${OPENGL_LIBRARIES})
   endif()
+  # Xlib for the desktop shell/window glue (Phase 50), as the X11::X11
+  # imported target instead of a raw -lX11 in the DEPENDENCIES string
+  # below; root scope for the same imported-target visibility reason
+  # as OpenGL above, so the shell target can link X11::X11 when it
+  # lands. FindX11 only provides imported targets since CMake 3.14,
+  # above the 3.12 Linux floor at the top of this file, so fall back
+  # to the plain library path on older CMake -- X11_X11_LIB only, not
+  # X11_LIBRARIES, to keep the link line exactly the old -lX11 and not
+  # grow Xext/Xi/... entries the raw flag never pulled in.
+  find_package(X11 REQUIRED)
+  if(TARGET X11::X11)
+    set(RBX_X11_LINK_LIBRARIES X11::X11)
+  else()
+    set(RBX_X11_LINK_LIBRARIES ${X11_X11_LIB})
+  endif()
 endif()
 
 if(NOT RBX_SETTINGS_INITIALIZED)
@@ -230,9 +245,10 @@ if(UNIX)
     set(DEPENDENCIES "${DEPENDENCIES} -llog")
   elseif(RBX_LINUX)
     # Desktop GL + X11 for now; the EGL/Wayland context is Phase 40/96.
-    # GL itself is linked as OpenGL::GL via RBX_OPENGL_LINK_LIBRARIES
-    # (found in the root scope above), not as a raw -lGL here.
-    set(DEPENDENCIES "${DEPENDENCIES} -lX11 -ldl -lpthread -lrt")
+    # GL and Xlib are linked as OpenGL::GL / X11::X11 via
+    # RBX_OPENGL_LINK_LIBRARIES / RBX_X11_LINK_LIBRARIES (found in the
+    # root scope above), not as raw -lGL/-lX11 here.
+    set(DEPENDENCIES "${DEPENDENCIES} -ldl -lpthread -lrt")
     # System libraries are linked as imported targets (or legacy library
     # lists on old CMake), so they cannot go in the DEPENDENCIES string
     # above. Each cmake/Modules/<dep>.cmake exposes
@@ -248,7 +264,8 @@ if(UNIX)
       ${RBX_ZLIB_LINK_LIBRARIES}
       ${RBX_TBB_LINK_LIBRARIES}
       ${RBX_OPENAL_LINK_LIBRARIES}
-      ${RBX_OPENGL_LINK_LIBRARIES})
+      ${RBX_OPENGL_LINK_LIBRARIES}
+      ${RBX_X11_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
