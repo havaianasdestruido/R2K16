@@ -111,6 +111,33 @@ if(RBX_LINUX)
     set(RBX_ZLIB_LINK_LIBRARIES ${ZLIB_LIBRARIES})
   endif()
 endif()
+if(RBX_LINUX AND NOT ANDROID)
+  # Desktop OpenGL for the roblox link line, as the OpenGL::GL imported
+  # target instead of a raw -lGL in the DEPENDENCIES string below.
+  # Found in the root scope (like Curl/tbb/OpenAL/ZLIB above) so the
+  # imported target is also visible to subdirectories; GfxCore finds
+  # OpenGL again with the EGL component and links OpenGL::EGL/OpenGL::GL
+  # PUBLIC, which already propagates GL onto the roblox link line --
+  # naming it here too keeps the direct dependency explicit (objects
+  # outside GfxCore use GL entry points) and CMake deduplicates it.
+  # The AND NOT ANDROID guard matches Rendering/GfxCore/CMakeLists.txt:
+  # Android keeps -lGLESv2/-lEGL from its own DEPENDENCIES block and
+  # must never be asked for desktop GL. No COMPONENTS: GL is not a
+  # FindOpenGL component (the components are EGL/GLX/OpenGL), and
+  # asking for it makes the package report not-found even on a system
+  # with working GLVND libraries, while OpenGL::GL itself is defined
+  # by a plain find. With the 3.12 floor CMP0072 is NEW, so on GLVND
+  # systems OpenGL::GL resolves to libOpenGL+libGLX instead of the
+  # legacy libGL the raw -lGL named; the gl*/glX* symbols are the
+  # same. Fall back to the legacy library list if the imported target
+  # is unavailable, ZLIB-style above.
+  find_package(OpenGL REQUIRED)
+  if(TARGET OpenGL::GL)
+    set(RBX_OPENGL_LINK_LIBRARIES OpenGL::GL)
+  else()
+    set(RBX_OPENGL_LINK_LIBRARIES ${OPENGL_LIBRARIES})
+  endif()
+endif()
 
 if(NOT RBX_SETTINGS_INITIALIZED)
   if(UNIX)
@@ -203,7 +230,9 @@ if(UNIX)
     set(DEPENDENCIES "${DEPENDENCIES} -llog")
   elseif(RBX_LINUX)
     # Desktop GL + X11 for now; the EGL/Wayland context is Phase 40/96.
-    set(DEPENDENCIES "${DEPENDENCIES} -lGL -lX11 -ldl -lpthread -lrt")
+    # GL itself is linked as OpenGL::GL via RBX_OPENGL_LINK_LIBRARIES
+    # (found in the root scope above), not as a raw -lGL here.
+    set(DEPENDENCIES "${DEPENDENCIES} -lX11 -ldl -lpthread -lrt")
     # System libraries are linked as imported targets (or legacy library
     # lists on old CMake), so they cannot go in the DEPENDENCIES string
     # above. Each cmake/Modules/<dep>.cmake exposes
@@ -218,7 +247,8 @@ if(UNIX)
       ${RBX_SDL2_LINK_LIBRARIES}
       ${RBX_ZLIB_LINK_LIBRARIES}
       ${RBX_TBB_LINK_LIBRARIES}
-      ${RBX_OPENAL_LINK_LIBRARIES})
+      ${RBX_OPENAL_LINK_LIBRARIES}
+      ${RBX_OPENGL_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
