@@ -1,10 +1,16 @@
 # Linux: system Boost (distro package). Other platforms keep the contrib tree.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  # Components are exactly the ones boostlibs compiles from the vendored
-  # tree on other platforms. Without COMPONENTS, find_package(Boost) finds
-  # headers only and there is nothing to link (Phase 10).
+  # Components are the ones boostlibs compiles from the vendored tree on
+  # other platforms, minus the two that no longer exist as libraries in a
+  # modern system Boost: signals (Boost.Signals v1, removed in Boost 1.69;
+  # the engine uses rbx::signal, see docs/linux-boost-signals.md) and
+  # system (header-only since Boost 1.69, stub library removed in Boost
+  # 1.89, so COMPONENTS system fails configure there; filesystem/thread
+  # pull the headers in transitively). Without COMPONENTS,
+  # find_package(Boost) finds headers only and there is nothing to link
+  # (Phase 10).
   find_package(Boost REQUIRED COMPONENTS
-    chrono iostreams filesystem thread system)
+    chrono iostreams filesystem thread)
   if(NOT Boost_INCLUDE_DIRS AND TARGET Boost::boost)
     # BoostConfig.cmake (config mode) may not set Boost_INCLUDE_DIRS.
     get_target_property(_rbx_boost_include_dirs Boost::boost
@@ -26,7 +32,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(RBX_BOOST_LINK_LIBRARIES "")
   set(_rbx_boost_targets_found TRUE)
   foreach(_rbx_boost_component
-      chrono iostreams filesystem thread system)
+      chrono iostreams filesystem thread)
     if(TARGET Boost::${_rbx_boost_component})
       list(APPEND RBX_BOOST_LINK_LIBRARIES
         Boost::${_rbx_boost_component})
