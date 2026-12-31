@@ -11,8 +11,15 @@ if(ANDROID)
 elseif(WIN32)
   list(APPEND SOURCES GL/ContextGLWin32.cpp)
 elseif(APPLE)
-  list(APPEND SOURCES GL/ContextGLEAGL.mm)
-  list(APPEND SOURCES GL/ContextGLNSGL.mm)
+  # The tree has ContextGLMac.mm (NSGL, unguarded) and ContextGLiOS.mm
+  # (EAGL, guarded by RBX_PLATFORM_IOS); the old ContextGLEAGL.mm /
+  # ContextGLNSGL.mm names do not exist. Exactly one file must be compiled:
+  # both define ContextGL::create.
+  if(IOS OR CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    list(APPEND SOURCES GL/ContextGLiOS.mm)
+  else()
+    list(APPEND SOURCES GL/ContextGLMac.mm)
+  endif()
 endif(ANDROID)
 
 list(APPEND HEADERS GL/ContextGL.h)
