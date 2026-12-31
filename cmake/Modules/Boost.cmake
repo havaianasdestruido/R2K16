@@ -4,7 +4,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # tree on other platforms. Without COMPONENTS, find_package(Boost) finds
   # headers only and there is nothing to link (Phase 10).
   find_package(Boost REQUIRED COMPONENTS
-    chrono iostreams signals filesystem thread system)
+    chrono iostreams filesystem thread system)
   if(NOT Boost_INCLUDE_DIRS AND TARGET Boost::boost)
     # BoostConfig.cmake (config mode) may not set Boost_INCLUDE_DIRS.
     get_target_property(_rbx_boost_include_dirs Boost::boost
@@ -26,7 +26,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(RBX_BOOST_LINK_LIBRARIES "")
   set(_rbx_boost_targets_found TRUE)
   foreach(_rbx_boost_component
-      chrono iostreams signals filesystem thread system)
+      chrono iostreams filesystem thread system)
     if(TARGET Boost::${_rbx_boost_component})
       list(APPEND RBX_BOOST_LINK_LIBRARIES
         Boost::${_rbx_boost_component})
