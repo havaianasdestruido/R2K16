@@ -90,6 +90,15 @@ if(RBX_LINUX)
   # Android keeps including Curl in its own block further down.
   include(Curl)
   include(tbb)
+  # Audio backend selection (Phase 15/16): OpenAL Soft from the system
+  # by default on Linux, FMOD only as an optional user-supplied SDK,
+  # none for a silent build. Sets RBX_AUDIO_OPENAL and
+  # RBX_OPENAL_LINK_LIBRARIES; see cmake/Modules/OpenAL.cmake and
+  # docs/linux-dependencies.md. Included in root scope for the same
+  # imported-target visibility reason as Curl/tbb above, and before
+  # add_subdirectory(App/util/Linux) below, which keys off
+  # RBX_AUDIO_OPENAL. Non-Linux never includes it and keeps FMOD.
+  include(OpenAL)
   # zlib has no cmake/Modules wrapper; find it here so its headers are
   # on the global include path before subdirectories are added, like
   # the other system dependencies. Guarded with TARGET so older CMake
@@ -163,6 +172,13 @@ add_subdirectory(Base)
 add_subdirectory(Rendering)
 add_subdirectory(Network)
 add_subdirectory(App)
+if(RBX_LINUX)
+  # OpenAL Soft backend core (App/util/Linux/OpenALBackend.*). Narrow
+  # OBJECT library, ClientShared-style; creates no target unless
+  # RBX_AUDIO_OPENAL is on. Not yet called by SoundService, whose
+  # headers still name FMOD types -- that abstraction is Phase 16.
+  add_subdirectory(App/util/Linux)
+endif()
 if(ANDROID)
   add_subdirectory(Android)
 endif()
@@ -201,7 +217,8 @@ if(UNIX)
       ${RBX_CURL_LINK_LIBRARIES}
       ${RBX_SDL2_LINK_LIBRARIES}
       ${RBX_ZLIB_LINK_LIBRARIES}
-      ${RBX_TBB_LINK_LIBRARIES})
+      ${RBX_TBB_LINK_LIBRARIES}
+      ${RBX_OPENAL_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
@@ -254,6 +271,13 @@ if(RBX_LINUX)
   # no ClientShared target at all (only ClientShared_unbuilt), hence
   # the guard.
   list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:ClientShared>)
+  if(RBX_AUDIO_OPENAL)
+    # SoundOpenAL OBJECT library (App/util/Linux/CMakeLists.txt); the
+    # system OpenAL Soft itself is on the link line via
+    # RBX_OPENAL_LINK_LIBRARIES above. Guarded because the target only
+    # exists when the OpenAL backend is selected.
+    list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:SoundOpenAL>)
+  endif()
 endif()
 add_library(roblox SHARED ${RBX_OBJECT_LIBRARIES})
 set_target_properties(roblox PROPERTIES LINKER_LANGUAGE CXX)
