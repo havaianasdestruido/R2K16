@@ -15,7 +15,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   # for a FindTBB module. A distro TBB without a config package falls back
   # to a plain library search. The result is exposed as
   # RBX_TBB_LINK_LIBRARIES for the root CMakeLists.txt to link into roblox.
-  find_package(TBB CONFIG QUIET)
+  # COMPONENTS tbb only: without it TBBConfig defaults to also
+  # requiring tbbmalloc and tbbmalloc_proxy, which nothing here links;
+  # a distro install shipping only libtbb would then miss the imported
+  # target (or fail inside the config package) for no reason.
+  find_package(TBB CONFIG QUIET COMPONENTS tbb)
   if(TARGET TBB::tbb)
     set(RBX_TBB_LINK_LIBRARIES TBB::tbb)
   else()
