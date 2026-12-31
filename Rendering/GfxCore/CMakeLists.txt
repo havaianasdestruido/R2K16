@@ -20,6 +20,10 @@ elseif(APPLE)
   else()
     list(APPEND SOURCES GL/ContextGLMac.mm)
   endif()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  # ANDROID is matched first above, so this is desktop Linux only.
+  list(APPEND SOURCES GL/ContextGLLinux.cpp)
+  list(APPEND HEADERS GL/ContextGLLinux.h)
 endif(ANDROID)
 
 list(APPEND HEADERS GL/ContextGL.h)
@@ -60,3 +64,23 @@ list(APPEND SOURCES glew/glew.cpp)
 list(APPEND SOURCES pix.cpp)
 
 add_library(GfxCore OBJECT ${SOURCES} ${HEADERS})
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+  # ContextGLLinux uses EGL (desktop OpenGL) and the GL entry points come
+  # from the vendored GLEW, which dlopens/loads libGL symbols at runtime on
+  # some builds and links them on others; link both explicitly. No X11 or
+  # Wayland client library is linked here: ContextGLLinux makes no Xlib or
+  # libwayland calls (the shell owns the Display/wl_display and the
+  # wl_egl_window, see GL/ContextGLLinux.h), so those dependencies belong
+  # to the Phase 50 shell target, not GfxCore.
+  # Prefer the imported targets from FindOpenGL; fall back to plain library
+  # names if the root project has not found OpenGL yet (the F1 root-level
+  # dependency wiring may also link these - duplicate -lEGL/-lGL on the
+  # final link line is harmless).
+  find_package(OpenGL QUIET COMPONENTS EGL GL)
+  if(TARGET OpenGL::EGL AND TARGET OpenGL::GL)
+    target_link_libraries(GfxCore PUBLIC OpenGL::EGL OpenGL::GL)
+  else()
+    target_link_libraries(GfxCore PUBLIC EGL GL)
+  endif()
+endif()
