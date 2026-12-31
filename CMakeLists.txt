@@ -221,6 +221,18 @@ endif()
 if(ANDROID)
   list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:Android>)
 endif()
+if(RBX_LINUX)
+  # ClientShared is an OBJECT library only on Linux (ClientShared/
+  # CMakeLists.txt): just SDLGameController.cpp, the SDL2 gamepad glue.
+  # Its include dirs come from include(App) + include(SDL2) in that
+  # directory (and the root include(SDL2) above), and the system SDL2
+  # itself is already on the roblox link line via
+  # RBX_SDL2_LINK_LIBRARIES in RBX_LINUX_LINK_LIBRARIES, so appending
+  # the objects is the only wiring missing here. Other platforms have
+  # no ClientShared target at all (only ClientShared_unbuilt), hence
+  # the guard.
+  list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:ClientShared>)
+endif()
 add_library(roblox SHARED ${RBX_OBJECT_LIBRARIES})
 set_target_properties(roblox PROPERTIES LINKER_LANGUAGE CXX)
 
