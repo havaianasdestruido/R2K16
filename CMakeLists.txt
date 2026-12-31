@@ -61,6 +61,13 @@ include(Boost)
 include(FMOD)
 include(SSL)
 include(SDL2)
+if(RBX_LINUX)
+  # Included in the root scope, not only from the subdirectories that
+  # use them, so their imported targets / link lists are visible to the
+  # roblox link line below (imported targets are directory-scoped).
+  # Android keeps including Curl in its own block further down.
+  include(Curl)
+endif()
 
 if(NOT RBX_SETTINGS_INITIALIZED)
   if(UNIX)
@@ -156,7 +163,8 @@ if(UNIX)
     # inside a subdirectory would not be visible to this link line.
     set(RBX_LINUX_LINK_LIBRARIES
       ${RBX_BOOST_LINK_LIBRARIES}
-      ${RBX_OPENSSL_LINK_LIBRARIES})
+      ${RBX_OPENSSL_LINK_LIBRARIES}
+      ${RBX_CURL_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
