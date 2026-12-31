@@ -24,6 +24,10 @@ elseif(WIN32)
   list(APPEND SOURCES util/RegistryUtil.cpp)
 elseif(APPLE)
   list(APPEND SOURCES rbx/Darwin/SystemUtil.cpp)
+elseif(RBX_LINUX)
+  list(APPEND HEADERS include/rbx/Linux/SystemUtilLinux.h)
+
+  list(APPEND SOURCES rbx/Linux/SystemUtil.cpp)
 endif(ANDROID)
 
 list(APPEND HEADERS include/HardwareInfo.h)
