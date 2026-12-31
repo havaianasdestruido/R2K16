@@ -62,6 +62,22 @@ list(APPEND SOURCES Framebuffer.cpp)
 if(NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
   list(APPEND SOURCES GL/CardboardVRGL.cpp)
 endif()
+# GearVR is likewise mobile-only and dead on desktop Linux (Phase 46,
+# docs/linux-vr-decision.md): the whole GL/GearVRGL.cpp file is inside
+# #if defined(__ANDROID__), includes the Android-only VrApi headers,
+# and DeviceGL::createVR() never calls a Gear factory (DeviceGL.h
+# declares only createCardboard()). Unlike CardboardVRGL.cpp it is not
+# listed in SOURCES on any platform today, so there is no line to
+# guard the Cardboard way -- and adding one under NOT-Linux would
+# change the Android/Windows/macOS source lists, which must stay
+# byte-identical. State the exclusion explicitly instead: remove it
+# from the desktop Linux source list if it ever gets appended above
+# (a no-op today), so the Linux build can never pick up the VrApi TU
+# by accident. Android is excluded from the predicate, as above, and
+# keeps the file exactly as it is.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+  list(REMOVE_ITEM SOURCES GL/GearVRGL.cpp)
+endif()
 list(APPEND SOURCES GL/DeviceContextGL.cpp)
 list(APPEND SOURCES GL/DeviceGL.cpp)
 list(APPEND SOURCES GL/FramebufferGL.cpp)
