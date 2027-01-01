@@ -219,6 +219,27 @@ if(NOT RBX_SETTINGS_INITIALIZED)
   set(RBX_SETTINGS_INITIALIZED TRUE CACHE INTERNAL "" FORCE)
 endif(NOT RBX_SETTINGS_INITIALIZED)
 
+# Compiler baseline report (Phase 4, Linux only): name the compiler
+# that is actually configuring, so a configure log is enough to tell
+# a GCC build (the baseline until the phases close) from a Clang one
+# (the separate CLANG-PHASES follow-up) without re-running anything.
+# Report only -- no compiler is rejected here, no flag changes, and
+# other platforms print nothing new. The C++ standard is still the
+# global -std=gnu++11 cache flag set above, not a per-target pin;
+# docs/linux-compiler-baseline.md inventories the flags this prints.
+if(RBX_LINUX)
+  message(STATUS "RBX compiler baseline (Phase 4): "
+    "C=${CMAKE_C_COMPILER_ID} ${CMAKE_C_COMPILER_VERSION} (${CMAKE_C_COMPILER})")
+  message(STATUS "RBX compiler baseline (Phase 4): "
+    "CXX=${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} (${CMAKE_CXX_COMPILER})")
+  message(STATUS "RBX compiler baseline (Phase 4): "
+    "C++ standard flag=-std=gnu++11 (global cache flag, not per-target yet)")
+  message(STATUS "RBX compiler baseline (Phase 4): "
+    "CMAKE_C_FLAGS=${CMAKE_C_FLAGS}")
+  message(STATUS "RBX compiler baseline (Phase 4): "
+    "CMAKE_CXX_FLAGS=${CMAKE_CXX_FLAGS}")
+endif()
+
 if(${CMAKE_SYSTEM_NAME} MATCHES "Darwin")
   set(APPLE ON)
   if (${CMAKE_SYSTEM_PROCESSOR} MATCHES "arm")
