@@ -492,6 +492,84 @@ bool Source::attachBuffer(const Buffer& buffer)
     return fail("alSourcei(AL_BUFFER)");
 }
 
+bool Source::queueBuffer(const Buffer& buffer)
+{
+    if (source_ == 0)
+    {
+        lastError_ = "Source::queueBuffer: source not created";
+        return false;
+    }
+    if (!buffer.isLoaded())
+    {
+        lastError_ = "Source::queueBuffer: buffer not loaded";
+        return false;
+    }
+    ALuint id = buffer.buffer_;
+    alSourceQueueBuffers(source_, 1, &id);
+    return fail("alSourceQueueBuffers");
+}
+
+bool Source::unqueueBuffers(unsigned int* bufferIds, int count)
+{
+    if (source_ == 0)
+    {
+        lastError_ = "Source::unqueueBuffers: source not created";
+        return false;
+    }
+    if (!bufferIds || count <= 0)
+    {
+        lastError_ = "Source::unqueueBuffers: empty request";
+        return false;
+    }
+    alSourceUnqueueBuffers(source_, count,
+                           reinterpret_cast<ALuint*>(bufferIds));
+    return fail("alSourceUnqueueBuffers");
+}
+
+int Source::buffersProcessed() const
+{
+    if (source_ == 0 || !alcGetCurrentContext())
+        return -1;
+    ALint processed = 0;
+    alGetSourcei(source_, AL_BUFFERS_PROCESSED, &processed);
+    if (alGetError() != AL_NO_ERROR)
+        return -1;
+    return processed;
+}
+
+int Source::buffersQueued() const
+{
+    if (source_ == 0 || !alcGetCurrentContext())
+        return -1;
+    ALint queued = 0;
+    alGetSourcei(source_, AL_BUFFERS_QUEUED, &queued);
+    if (alGetError() != AL_NO_ERROR)
+        return -1;
+    return queued;
+}
+
+int Source::sampleOffsetFrames() const
+{
+    if (source_ == 0 || !alcGetCurrentContext())
+        return -1;
+    ALint offset = 0;
+    alGetSourcei(source_, AL_SAMPLE_OFFSET, &offset);
+    if (alGetError() != AL_NO_ERROR)
+        return -1;
+    return offset;
+}
+
+bool Source::detachBuffer()
+{
+    if (source_ == 0)
+    {
+        lastError_ = "Source::detachBuffer: source not created";
+        return false;
+    }
+    alSourcei(source_, AL_BUFFER, 0);
+    return fail("alSourcei(AL_BUFFER, 0)");
+}
+
 bool Source::play()
 {
     if (source_ == 0)

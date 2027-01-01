@@ -180,6 +180,9 @@ public:
 
     void release();
     bool isLoaded() const { return buffer_ != 0; }
+    // Raw ALuint (0 = none), for queue bookkeeping: unqueueBuffers
+    // reports ids, and the streaming pump maps them back to slots.
+    unsigned int id() const { return buffer_; }
     double durationSeconds() const { return durationSeconds_; }
     int sampleRate() const { return sampleRate_; } // 0 if not loaded
     const std::string& lastError() const { return lastError_; }
@@ -209,6 +212,29 @@ public:
     bool isCreated() const { return source_ != 0; }
 
     bool attachBuffer(const Buffer& buffer);
+    // Streaming queue primitives (the pump in OpenALBackend.cpp's
+    // SoundBackend layer drives these; this layer stays a thin,
+    // honest wrapper). queueBuffer appends one loaded buffer to the
+    // source queue: the source must not have a static buffer
+    // attached (detachBuffer first) and AL_LOOPING must be off --
+    // OpenAL does not loop queued buffers, the pump wraps the
+    // decoder itself. A queued buffer's data must not be replaced
+    // (Buffer::loadPcm) until it has been unqueued again.
+    bool queueBuffer(const Buffer& buffer);
+    // Removes count processed buffers, writing their ids to
+    // bufferIds. Only buffers OpenAL reports processed may be
+    // unqueued while playing; after stop() all queued buffers are
+    // processed, which is how seek/stop drain the queue.
+    bool unqueueBuffers(unsigned int* bufferIds, int count);
+    int buffersProcessed() const; // -1 on error/no source
+    int buffersQueued() const;    // -1 on error/no source
+    // Playback position in frames relative to the beginning of all
+    // queued buffers (OpenAL 1.1 offset semantics; for a static
+    // buffer, relative to that buffer). -1 on error/no source.
+    // The pump translates this through its per-buffer frame records
+    // into a file position; the raw value alone is not one.
+    int sampleOffsetFrames() const;
+    bool detachBuffer(); // AL_BUFFER = 0; queue must be empty
     bool play();
     bool pause();
     bool stop();
