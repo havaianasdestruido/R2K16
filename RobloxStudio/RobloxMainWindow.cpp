@@ -1527,12 +1527,26 @@ void RobloxMainWindow::openStartPage(bool checked, QString optionalQueryParams /
 		// make sure we are authenticated (if there's any authentication happening) before we open the browser
 		AuthenticationHelper::Instance().waitForQtWebkitAuthentication();
 
-		handleFileOpen(fileToOpen, IRobloxDoc::BROWSER);
+		if (!handleFileOpen(fileToOpen, IRobloxDoc::BROWSER))
+		{
+			// No Start Page doc opened -- on Linux
+			// getOrCreateDoc(BROWSER) returns NULL by design
+			// (no in-Studio browser document,
+			// docs/linux-webview.md; the offline Start Page
+			// is the empty place handleCommandLineOptions
+			// opens, and web links go to the system
+			// browser). Keep the toggle truthful instead of
+			// leaving it checked over a doc that does not
+			// exist; the re-entered openStartPage(false)
+			// below is a no-op when there is no doc.
+			actionStartPage->setChecked(false);
+		}
 	}
 	else
 	{
 		IRobloxDoc* pDoc = RobloxDocManager::Instance().getOrCreateDoc(IRobloxDoc::BROWSER);
-        requestDocClose(*pDoc, false);
+		if (pDoc)
+            requestDocClose(*pDoc, false);
 	}
 }
 
@@ -2049,8 +2063,13 @@ void RobloxMainWindow::managePlugins()
 		m_managePluginsDoc.reset(new RobloxWebDoc(tr("Plugin Management"), "PluginManagement"));
 		RobloxWebDoc* webDoc = dynamic_cast<RobloxWebDoc*>(
 			RobloxDocManager::Instance().getOrCreateDoc(IRobloxDoc::BROWSER));
-		connect(webDoc->getWorkspace().get(), SIGNAL(PluginInstallComplete(bool, int)),
-				m_managePluginsDoc.get(),       SLOT(          refreshPage()));
+		// NULL on Linux (no browser doc, docs/linux-webview.md):
+		// there is no Start Page workspace to hear plugin
+		// installs from, so the refresh connection is skipped
+		// instead of dereferencing the declared absence.
+		if (webDoc)
+			connect(webDoc->getWorkspace().get(), SIGNAL(PluginInstallComplete(bool, int)),
+					m_managePluginsDoc.get(),       SLOT(          refreshPage()));
 	}
 	m_managePluginsDoc->open(this,
 		QString("%1/studio/plugins/manage").arg(RobloxSettings::getBaseURL()));
@@ -2096,7 +2115,8 @@ void RobloxMainWindow::openObjectBrowser(bool checked)
     else
     {
 		IRobloxDoc* pDoc = RobloxDocManager::Instance().getOrCreateDoc(IRobloxDoc::OBJECTBROWSER);
-        requestDocClose(*pDoc);
+		if (pDoc)
+            requestDocClose(*pDoc);
 	}
 }
 
@@ -2891,6 +2911,20 @@ bool RobloxMainWindow::handleFileOpen(const QString &fileName, IRobloxDoc::RBXDo
 	}
 
 	IRobloxDoc* newDoc = RobloxDocManager::Instance().getOrCreateDoc(type);
+
+	if (!newDoc)
+	{
+		// Declared absence, not a crash: on Linux
+		// getOrCreateDoc(BROWSER) returns NULL because there
+		// is no in-Studio browser document
+		// (docs/linux-webview.md). Report the open as failed
+		// so callers (openStartPage, command-line handling)
+		// fall back to the offline empty place instead of
+		// dereferencing NULL in newDoc->open() below.
+		RBX::Log::current()->writeEntry(RBX::Log::Information,
+			RBX::format("RobloxMainWindow::handleFileOpen: no document for type %d (declared absence on this platform)", (int)type).c_str());
+		return false;
+	}
 
     if ( type == IRobloxDoc::IDE )
     {
