@@ -92,5 +92,17 @@ namespace StudioUtilities
 	 */
 	bool checkNetworkAndUserAuthentication(bool openStartPage = true);
 
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	/**
+	 * Declared absence for Start Page login on Linux: there is no
+	 * embedded web view / browser document there
+	 * (docs/linux-webview.md, getOrCreateDoc(BROWSER) returns NULL),
+	 * and a system-browser login cannot return its cookies to
+	 * Studio, so login flows explain that on the click instead of
+	 * silently opening nothing or pretending to log in.
+	 */
+	void showStartPageLoginUnavailableOnLinux();
+#endif
+
 	int translateKeyModifiers(Qt::KeyboardModifiers state, const QString &text);
 }

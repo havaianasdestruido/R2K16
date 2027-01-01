@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QDir>
+#include <QMessageBox>
 
 // 3rd Party Headers
 #include "boost/iostreams/copy.hpp"
@@ -643,6 +644,22 @@ namespace StudioUtilities
 		return debugInfoFile;
 	}
 
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	void showStartPageLoginUnavailableOnLinux()
+	{
+		QMessageBox::information(
+			&UpdateUIManager::Instance().getMainWindow(),
+			QObject::tr("Log in required"),
+			QObject::tr("Logging in from the Start Page is unavailable "
+				"on Linux: it used the embedded web view, and Linux "
+				"Studio has no embedded web view. Logging in in the "
+				"system browser cannot return its login cookies to "
+				"Studio, so it would not log Studio in. Offline "
+				"editing is unaffected; actions that need an account "
+				"stay unavailable until a native login flow is scoped."));
+	}
+#endif
+
 	bool checkNetworkAndUserAuthentication(bool openStartPage)
 	{
 		if (!StudioUtilities::isConnectedToNetwork())
@@ -654,12 +671,22 @@ namespace StudioUtilities
 
 		if (RobloxUser::singleton().getUserId() <= 0)
 		{
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+			// No Start Page browser document exists on Linux
+			// (getOrCreateDoc(BROWSER) returns NULL,
+			// docs/linux-webview.md): openStartPage() would open
+			// nothing and say nothing. One honest dialog instead
+			// of "must log in" followed by a silent no-op.
+			(void)openStartPage;
+			showStartPageLoginUnavailableOnLinux();
+#else
 			UpdateUIManager::Instance().showErrorMessage(QObject::tr("Log in required"), QObject::tr("You must log in to perform this action!"));
 			if (openStartPage)
             {
 				UpdateUIManager::Instance().getMainWindow().openStartPage(true, "showlogin=True");
 				UpdateUIManager::Instance().getMainWindow().setFocus();
             }
+#endif
 			return false;
 		}
 
