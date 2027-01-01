@@ -631,6 +631,11 @@ RobloxQuickAccessConfig::RobloxQuickAccessConfig()
 : m_pMainWindow(&UpdateUIManager::Instance().getMainWindow())
 , m_pluginHostInitialized(false)
 {
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// Native toolbar backend: no QTitanRibbon quick-access bar
+	// exists to hook the customize menu into (docs/linux-ribbon.md).
+	m_pQuickAccessBar = NULL;
+#else
 	m_pQuickAccessBar = m_pMainWindow->ribbonBar() ? m_pMainWindow->ribbonBar()->getQuickAccessBar() : NULL;
 	connect(m_pQuickAccessBar, SIGNAL(showCustomizeMenu(QMenu*)), this, SLOT(updateQuickAccessMenu(QMenu*)));
 
@@ -650,6 +655,7 @@ RobloxQuickAccessConfig::RobloxQuickAccessConfig()
 			break;
 		}
 	}
+#endif // !RBX_STUDIO_RIBBON_NATIVE
 }
 
 void RobloxQuickAccessConfig::updateQuickAccessMenu(QMenu* pMenu)
@@ -660,12 +666,18 @@ void RobloxQuickAccessConfig::updateQuickAccessMenu(QMenu* pMenu)
 
 void RobloxQuickAccessConfig::updateActionVisiblity(QAction* action)
 {
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// No Qtitan bar to read visibility back from; the stored
+	// collection keeps the visibility it was configured with.
+	(void)action;
+#else
 	QuickAccessActionCollection::iterator iter = m_currentQuickAccessBarActions.begin();
 	while (iter != m_currentQuickAccessBarActions.end())
 	{
 		iter->isVisible = m_pQuickAccessBar->isActionVisible(iter->action);
 		++iter;
 	}
+#endif // !RBX_STUDIO_RIBBON_NATIVE
 }
 
 void RobloxQuickAccessConfig::onExtensionMenuShow()
@@ -699,7 +711,8 @@ void RobloxQuickAccessConfig::restoreDefaults()
 
 void RobloxQuickAccessConfig::recreateQuickAccessBar(const QuickAccessActionCollection& quickAccessBarActions)
 {
-	m_pQuickAccessBar->setUpdatesEnabled(false);
+	if (m_pQuickAccessBar)
+		m_pQuickAccessBar->setUpdatesEnabled(false);
 
 	// first remove all existing actions from Quick Access bar
 	QList<QAction*> proxyActions;
@@ -741,7 +754,8 @@ void RobloxQuickAccessConfig::recreateQuickAccessBar(const QuickAccessActionColl
 		++proxyActionsIter;
 	}
 
-	m_pQuickAccessBar->setUpdatesEnabled(true);
+	if (m_pQuickAccessBar)
+		m_pQuickAccessBar->setUpdatesEnabled(true);
 }
 
 bool RobloxQuickAccessConfig::loadQuickAccessConfig()
@@ -833,8 +847,10 @@ void RobloxQuickAccessConfig::saveQuickAccessConfig()
 
 void RobloxQuickAccessConfig::addToQuickAccessBar(QAction* actionToAdd, bool visibility)
 {
-	if (!actionToAdd || !m_pQuickAccessBar)
+	if (!actionToAdd)
 		return;
+	// Native backend: m_pQuickAccessBar is NULL and only the
+	// stored collection below is updated (see header note).
 
 	QAction* pActionBefore = NULL;
 	// check if we can update already existing proxy action or else add data
@@ -861,15 +877,20 @@ void RobloxQuickAccessConfig::addToQuickAccessBar(QAction* actionToAdd, bool vis
 		}
 	}
 	
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	pActionBefore ? m_pQuickAccessBar->insertAction(pActionBefore, actionToAdd) : m_pQuickAccessBar->addAction(actionToAdd);
 	if (m_pQuickAccessBar->isActionVisible(actionToAdd) != visibility)
 		m_pQuickAccessBar->setActionVisible(actionToAdd, visibility);
+#else
+	(void)pActionBefore;
+	(void)visibility;
+#endif
 	Q_EMIT actionAdded(actionToAdd);
 }
 
 void RobloxQuickAccessConfig::removeFromQuickAccessBar(QAction* actionToRemove)
 {
-	if (!actionToRemove || !m_pQuickAccessBar)
+	if (!actionToRemove)
 		return;
 
 	QuickAccessActionCollection::iterator iter = m_currentQuickAccessBarActions.begin();
@@ -885,7 +906,9 @@ void RobloxQuickAccessConfig::removeFromQuickAccessBar(QAction* actionToRemove)
 
 	// remove all instances of action i.e. remove from both quick access bar and menu
 	Q_EMIT actionRemoved(actionToRemove);
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	m_pQuickAccessBar->removeAllInstances(actionToRemove);
+#endif
 }
 
 QAction* RobloxQuickAccessConfig::mapProxyAction(QAction* action, bool force)

@@ -15,9 +15,18 @@
 class RobloxMainWindow;
 class QAbstractButton;
 class QDialogButtonBox;
+class QWidget;
+// Linux native ribbon (docs/linux-ribbon.md): there is no
+// QTitanRibbon quick-access bar to configure, so the Qtitan type
+// only exists in the qtitan backend (and in the Windows/macOS IDE
+// builds, which never define RBX_STUDIO_RIBBON_NATIVE). The
+// stored action collection below is backend-neutral config and
+// round-trips unchanged; only the bar itself is absent native.
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 namespace Qtitan {
 	class RibbonQuickAccessBar;
 };
+#endif
 
 enum eAllActionsColumns
 {
@@ -220,7 +229,11 @@ private:
 	RobloxQuickAccessConfig();
 
 	RobloxMainWindow*              m_pMainWindow;
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	QWidget*                       m_pQuickAccessBar; // always NULL native: no Qtitan bar
+#else
 	Qtitan::RibbonQuickAccessBar*  m_pQuickAccessBar;
+#endif
 
 	QuickAccessActionCollection    m_defaultQuickAccessBarActions;
 	QuickAccessActionCollection    m_currentQuickAccessBarActions;
