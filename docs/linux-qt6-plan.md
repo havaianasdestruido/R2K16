@@ -1,6 +1,6 @@
 # Roblox Studio Qt 6 migration plan (Phase 70, wave 8)
 
-> **Status: steps 1-3 executed (wave 9); steps 4-8 pending.**
+> **Status: steps 1-4 executed (wave 9); steps 5-8 pending.**
 > Step 1 (CMake Qt 6 target beside the Qt 4 guard) landed with
 > `RBX_STUDIO_QT_MAJOR=4|6`, default 4 unchanged, AUTOMOC /
 > AUTOUIC / AUTORCC and C++17 on the Qt 6 target only, and a
@@ -179,6 +179,32 @@ the count is small enough to finish. Fence with `QT_VERSION` if
 the Qt 4 IDE builds must keep compiling the same files. Gate:
 unit-testable sites (script syntax highlighting, intellisense)
 get before/after match checks; declared where no test exists.
+
+Executed (wave 9): `RBXRegExp` alias in `QtCompat.h`
+(`QRegularExpression` on Qt 6, `QRegExp` on Qt 4, no Qt5Compat
+bridge) carries every site that only passes the object to
+`QString`/`QTextDocument` methods; the stateful API
+(`indexIn`/`lastIndexIn` + `cap()`/`matchedLength()`,
+`setCaseSensitivity`, `setPatternSyntax(FixedString)`,
+`QRegExp::escape`, `isEmpty()`) goes through
+`rbxRegExpMatch`/`rbxRegExpSetCaseSensitivity`/
+`rbxRegExpSetFixedString`/`rbxRegExpEscape`/
+`pattern().isEmpty()`. All 15 inventory files are converted;
+no `QRegExp` remains outside `QtCompat.h`'s Qt 4 branch.
+Backward search is implemented by trying start positions from
+the offset down, preserving `lastIndexIn`'s overlapping-match
+behaviour. Patterns were reviewed per site: all are PCRE
+compatible, none used `exactMatch` or minimal matching; one
+pre-existing greediness quirk was found and preserved, not
+fixed (the gameserver pattern in `RobloxIDEDoc.cpp` captures
+only the last digit of its second group under both engines).
+Declared build state: `QtCompat.h` plus the actual patterns
+from the intellisense, fold-comment, URL-matcher, gameserver,
+debugger, fixed-string find, filename-escape, backward-search
+and `QTextDocument::find` sites compile and pass match/capture
+assertions against system Qt 6.4.2 in isolation; there is no
+in-tree unit test for these sites, the Studio target does not
+build yet (steps 5-6), and no Qt 4 IDE build was run.
 
 ### Step 5 — Web view decision executed
 

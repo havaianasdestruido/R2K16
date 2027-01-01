@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxIDEDoc.h"
 
 // Qt Headers
@@ -486,11 +487,12 @@ static void doCloudEditFetch(const QString& scriptArg, int placeId, shared_ptr<E
 
 static boost::optional<int> parseUrlParameter(QString parameterName, QString url)
 {
-	QRegExp matcher(QString("%1=(\\d+)").arg(parameterName));
-	matcher.setCaseSensitivity(Qt::CaseInsensitive);
-	if (matcher.indexIn(url) != -1)
+	RBXRegExp matcher(QString("%1=(\\d+)").arg(parameterName));
+	rbxRegExpSetCaseSensitivity(matcher, Qt::CaseInsensitive);
+	RBXRegExpMatch matcherMatch = rbxRegExpMatch(matcher, url);
+	if (matcherMatch.index != -1)
 	{
-		return matcher.cap(1).toInt();
+		return matcherMatch.cap(1).toInt();
 	}
 	return boost::optional<int>();
 }
@@ -1302,12 +1304,13 @@ bool RobloxIDEDoc::loadFromStream(std::istream* stream)
 	// so as a workaround we use this attempt at url parsing to pull the place and
 	// universe id out of the gameserver script request so that they are set in the
 	// data model before we attempt load linked scripts.
-	QRegExp universeIdInGameServer(".*gameserver\\.ashx.*\\((\\d+).*(\\d+)\\).*");
-	universeIdInGameServer.setCaseSensitivity(Qt::CaseInsensitive);
-	if (universeIdInGameServer.indexIn(m_initializationScript) != -1)
+	RBXRegExp universeIdInGameServer(".*gameserver\\.ashx.*\\((\\d+).*(\\d+)\\).*");
+	rbxRegExpSetCaseSensitivity(universeIdInGameServer, Qt::CaseInsensitive);
+	RBXRegExpMatch universeMatch = rbxRegExpMatch(universeIdInGameServer, m_initializationScript);
+	if (universeMatch.index != -1)
 	{
-		int placeId = universeIdInGameServer.cap(1).toInt();
-		int universeId = universeIdInGameServer.cap(2).toInt();
+		int placeId = universeMatch.cap(1).toInt();
+		int universeId = universeMatch.cap(2).toInt();
 		dm->setPlaceID(placeId, false);
 		dm->setUniverseId(universeId);
 	}
@@ -4258,7 +4261,7 @@ QString RobloxIDEDoc::getRecentSaveFile()
 		QFileInfo fileInfo(displayName());
 		QString baseName = fileInfo.baseName();
 		// make sure file name doesn't have invalid characters, replace them with '_'
-		baseName.replace( QRegExp( "[" + QRegExp::escape( "\\/:*?\"<>|" ) + "]" ), QString( "_" ) );
+		baseName.replace( RBXRegExp( "[" + rbxRegExpEscape( "\\/:*?\"<>|" ) + "]" ), QString( "_" ) );
 		// differentiate between files with same name
 		//    for local documents use hash created using file path 
 		//    for online documents use place id

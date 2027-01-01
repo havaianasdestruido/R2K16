@@ -96,7 +96,7 @@ public:
 		{
 			QString colText(text(0));
 			if (!colText.isEmpty())
-				return colText.remove(QRegExp("<[^>]*>"));
+				return colText.remove(RBXRegExp("<[^>]*>"));
 		}
 		return QTreeWidgetItem::data(column, role);
 	}
@@ -197,7 +197,7 @@ public:
 		{
 			QString colText(text(0));
 			if (!colText.isEmpty())
-				return colText.remove(QRegExp("<[^>]*>"));
+				return colText.remove(RBXRegExp("<[^>]*>"));
 		}
 		return QTreeWidgetItem::data(column, role);
 	}
@@ -301,7 +301,7 @@ public:
 			if (pItem && pItem->isError())
 			{
 				// blue with red is not readable, change the font color
-				htmlText = QString("<font color=\"yellow\">%1</font>").arg(optionV4.text.remove(QRegExp("<[^>]*>")));
+				htmlText = QString("<font color=\"yellow\">%1</font>").arg(optionV4.text.remove(RBXRegExp("<[^>]*>")));
 			}
 			else
 			{

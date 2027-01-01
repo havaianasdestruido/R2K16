@@ -9,7 +9,6 @@
 
 #include <QDialog>
 #include <QTextDocument>
-#include <QRegExp>
 #include <QComboBox>
 #include <QDockWidget>
 #include "rbx/signal.h"

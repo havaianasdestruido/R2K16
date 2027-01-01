@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "InsertObjectListWidgetItem.h"
 
 // Qt Headers
@@ -26,7 +27,7 @@ InsertObjectListWidgetItem::InsertObjectListWidgetItem(
 	setText(name);
 
 	QString desc(description);
-	setToolTip(QtUtilities::wrapText(desc.replace(QRegExp("<a href.*(\\/a>|\\/>)"), ""), 80));
+	setToolTip(QtUtilities::wrapText(desc.replace(RBXRegExp("<a href.*(\\/a>|\\/>)"), ""), 80));
 }
 
 bool InsertObjectListWidgetItem::checkFilter(QString &filterString, RBX::Instance* pParent)

@@ -257,7 +257,7 @@ void ScriptTextEditor::homeEvent(QKeyEvent* e)
 	QTextCursor currentCursor = textCursor();
 
 	QString left = currentCursor.block().text().left(currentCursor.positionInBlock());
-	int moveOffset = left.indexOf(QRegExp("\\S"));
+	int moveOffset = left.indexOf(RBXRegExp("\\S"));
 
 	if (moveOffset < 0)
 		currentCursor.movePosition(QTextCursor::StartOfBlock, (e->modifiers() == Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
@@ -272,7 +272,7 @@ void ScriptTextEditor::endEvent(QKeyEvent* e)
 	QTextCursor currentCursor = textCursor();
 
 	QString right = currentCursor.block().text().right(currentCursor.block().text().length() - currentCursor.positionInBlock());
-	int moveOffset = right.lastIndexOf(QRegExp("\\S"));
+	int moveOffset = right.lastIndexOf(RBXRegExp("\\S"));
 		
 	if (moveOffset < 0)
 		currentCursor.movePosition(QTextCursor::EndOfBlock, (e->modifiers() == Qt::ShiftModifier) ? QTextCursor::KeepAnchor : QTextCursor::MoveAnchor);
@@ -752,11 +752,12 @@ void ScriptTextEditor::autoCompleteBlock(const QString& text, QString& indent)
 {
     QTextCursor cursor = textCursor();
     QString foldEnd = QString("end");
-	QRegExp commentMatchingExp = QRegExp("(--)?\\[=*\\[");
-    if (text.contains(QRegExp("\\brepeat\\b")) && !text.contains(QRegExp("\\buntil\\b")))
+	RBXRegExp commentMatchingExp = RBXRegExp("(--)?\\[=*\\[");
+	RBXRegExpMatch commentMatch = rbxRegExpMatch(commentMatchingExp, text);
+    if (text.contains(RBXRegExp("\\brepeat\\b")) && !text.contains(RBXRegExp("\\buntil\\b")))
         foldEnd = QString("until");
-	else if ((commentMatchingExp.indexIn(text) > -1) && !text.contains(commentMatchingExp.cap().replace('[', ']')))
-		foldEnd = QString(commentMatchingExp.cap().replace('[', ']'));
+	else if ((commentMatch.index > -1) && !text.contains(commentMatch.cap().replace('[', ']')))
+		foldEnd = QString(commentMatch.cap().replace('[', ']'));
     else if (text.contains("{") && !text.contains("}"))
         foldEnd = QString("}");
     else if (text.contains("(") && !text.contains(")"))
@@ -1317,7 +1318,7 @@ void ScriptTextEditor::moveNext(bool forward)
 	}
 }
 
-void ScriptTextEditor::replaceNext(const QRegExp& rx, const QString& text)
+void ScriptTextEditor::replaceNext(const RBXRegExp& rx, const QString& text)
 {
 	QMutexLocker lock(&m_selectionMutex);
 	if (m_foundItems.size() == 0)
@@ -1342,7 +1343,7 @@ void ScriptTextEditor::replaceNext(const QRegExp& rx, const QString& text)
 	moveNext(true);
 }
 
-void ScriptTextEditor::replaceAll(const QRegExp& rx, const QString& text)
+void ScriptTextEditor::replaceAll(const RBXRegExp& rx, const QString& text)
 {
 	QMutexLocker lock(&m_selectionMutex);
 	if (m_foundItems.size() == 0)
@@ -1670,20 +1671,22 @@ bool ScriptTextEditor::isWordCharacter(const QChar& c)
  */
 bool ScriptTextEditor::findInBlock(
     const QTextBlock&           block, 
-    const QRegExp&              expression, 
+    const RBXRegExp&              expression, 
     int                         offset,
     QTextDocument::FindFlags    options, 
     QTextCursor&                cursor )
 {
-    const QRegExp expr(expression);
+    const RBXRegExp expr(expression);
     QString text = block.text();
     text.replace(QChar::Nbsp,QLatin1Char(' '));
 
     int idx = -1;
+    RBXRegExpMatch match;
     while ( offset >=0 && offset <= text.length() ) 
     {
         // move to next character index
-        idx = (options & QTextDocument::FindBackward) ? expr.lastIndexIn(text,offset) : expr.indexIn(text,offset);
+        match = rbxRegExpMatch(expr, text, offset, (options & QTextDocument::FindBackward) != 0);
+        idx = match.index;
         if ( idx == -1 )
             return false;
 
@@ -1691,7 +1694,7 @@ bool ScriptTextEditor::findInBlock(
         {
             // check for word breaks
             const int start = idx;
-            const int end = start + expr.matchedLength();
+            const int end = start + match.matchedLength;
             if ( (start != 0 && isWordCharacter(text.at(start - 1))) || 
                  (end != text.length() && isWordCharacter(text.at(end))) )
             {
@@ -1711,7 +1714,7 @@ bool ScriptTextEditor::findInBlock(
 
     // generate output cursor
     cursor = QTextCursor(block.docHandle(),block.position() + idx);
-    cursor.setPosition(cursor.position() + expr.matchedLength(),QTextCursor::KeepAnchor);
+    cursor.setPosition(cursor.position() + match.matchedLength,QTextCursor::KeepAnchor);
     return true;
 }
 
@@ -1726,11 +1729,11 @@ bool ScriptTextEditor::findInBlock(
  */
 QTextCursor ScriptTextEditor::findInDoc(
     const QTextDocument&        doc,
-    const QRegExp&              expr,
+    const RBXRegExp&              expr,
     const QTextCursor&          from,
     QTextDocument::FindFlags    options )
 {
-    if ( expr.isEmpty() )
+    if ( expr.pattern().isEmpty() )
         return QTextCursor();
 
     int pos = 0;
@@ -1783,7 +1786,7 @@ QTextCursor ScriptTextEditor::findInDoc(
     return QTextCursor();
 }
 
-bool ScriptTextEditor::find(bool loop,const QRegExp& regExp,QTextDocument::FindFlags flags)
+bool ScriptTextEditor::find(bool loop,const RBXRegExp& regExp,QTextDocument::FindFlags flags)
 {
 	if (FFlag::StudioEmbeddedFindDialogEnabled)
 	{
@@ -1824,7 +1827,7 @@ bool ScriptTextEditor::find(bool loop,const QRegExp& regExp,QTextDocument::FindF
 	}
 }
 
-void ScriptTextEditor::replace(const QString& text,const QRegExp& regExp,QTextDocument::FindFlags flags)
+void ScriptTextEditor::replace(const QString& text,const RBXRegExp& regExp,QTextDocument::FindFlags flags)
 {
     textCursor().insertText(text);
 }
@@ -2140,7 +2143,7 @@ void ScriptTextEditor::onSearchTimeout()
 		else 
 		{
 			// Don't search for special characters!
-			if (FFlag::ScriptContextSearchFix && searchTerm.contains(QRegExp("[^0-9a-zA-Z]")))
+			if (FFlag::ScriptContextSearchFix && searchTerm.contains(RBXRegExp("[^0-9a-zA-Z]")))
 				return;
 
 			searchTerm.prepend("Special:Search?search=");
@@ -2377,7 +2380,7 @@ void CheckSyntaxThread::doWork()
 // FindThread
 /*****************************************************************************/
 
-void FindThread::setData(const QRegExp& regExp,QTextDocument::FindFlags flags)
+void FindThread::setData(const RBXRegExp& regExp,QTextDocument::FindFlags flags)
 {
 	restart = true;
 
@@ -2388,20 +2391,22 @@ void FindThread::setData(const QRegExp& regExp,QTextDocument::FindFlags flags)
 bool FindThread::findInBlockNoCursor(
 	const QString&				text, 
 	int							startOfBlock,
-	const QRegExp&              expression, 
+	const RBXRegExp&              expression, 
 	int                         offset,
 	QTextDocument::FindFlags    options, 
 	int&						start,
 	int&						end)
 
 {
-	const QRegExp expr(expression);
+	const RBXRegExp expr(expression);
 	
 	int idx = -1;
+	RBXRegExpMatch match;
 	while ( offset >=0 && offset <= text.length() ) 
 	{
 		// move to next character index
-		idx = (options & QTextDocument::FindBackward) ? expr.lastIndexIn(text,offset) : expr.indexIn(text,offset);
+		match = rbxRegExpMatch(expr, text, offset, (options & QTextDocument::FindBackward) != 0);
+		idx = match.index;
 		if ( idx == -1 )
 			return false;
 
@@ -2409,7 +2414,7 @@ bool FindThread::findInBlockNoCursor(
 		{
 			// check for word breaks
 			const int start = idx;
-			const int end = start + expr.matchedLength();
+			const int end = start + match.matchedLength;
 			if ( (start != 0 && ScriptTextEditor::isWordCharacter(text.at(start - 1))) || 
 				(end != text.length() && ScriptTextEditor::isWordCharacter(text.at(end))) )
 			{
@@ -2429,7 +2434,7 @@ bool FindThread::findInBlockNoCursor(
 
 	// generate output cursor
 	start = startOfBlock + idx;
-	end = start + expr.matchedLength();
+	end = start + match.matchedLength;
 	return true;
 }
 
@@ -2437,7 +2442,7 @@ void FindThread::doWork()
 {
 	m_pScriptEditor->clearFoundItems();
 
-	if (toSearch.isEmpty())
+	if (toSearch.pattern().isEmpty())
 	{
 		QMetaObject::invokeMethod(FindReplaceProvider::instance().getEmbeddedFindDialog(), "setNumberOfFoundResults", Q_ARG(int, -1));
 		QMetaObject::invokeMethod(m_pScriptEditor, "onCheckSyntax");

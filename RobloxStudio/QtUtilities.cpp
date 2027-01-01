@@ -268,7 +268,7 @@ namespace QtUtilities
     {
         QString s = text;
         QString result;
-        QRegExp regExp("[\\s\\n,\\.]");
+        RBXRegExp regExp("[\\s\\n,\\.]");
 
         while ( !s.isEmpty() )
         {

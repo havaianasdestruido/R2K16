@@ -3,6 +3,7 @@
  * Copyright (c) 2013 ROBLOX Corp. All Rights Reserved.
  */
 #include "stdafx.h"
+#include "QtCompat.h"
 #include <QNetworkInterface>
 #include <QNetworkProxy>
 #include <QHostInfo>
@@ -257,7 +258,7 @@ bool MobileDevelopmentDeployer::checkForClientPairCode(const QString& messageFro
 {
     if (messageFromClient.contains(QString::fromStdString("RbxDevClient pairCode")))
     {
-        QStringList list = messageFromClient.split(QRegExp("\\s+"));
+        QStringList list = messageFromClient.split(RBXRegExp("\\s+"));
         if(list.count() == 3)
         {
             QString code = list.at(2);
@@ -289,7 +290,7 @@ bool MobileDevelopmentDeployer::checkForClientPaired(const QString& messageFromC
 {
     if (messageFromClient.contains(QString::fromStdString("RbxDevClient didPair")))
     {
-        QStringList list = messageFromClient.split(QRegExp("\\s+"));
+        QStringList list = messageFromClient.split(RBXRegExp("\\s+"));
         if (list.count() == 3)
         {
             QString didPair = list.at(2);

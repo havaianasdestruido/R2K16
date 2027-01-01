@@ -18,6 +18,7 @@
 #include <QThread>
 #include <QToolTip>
 #include <QMutex>
+#include "QtCompat.h"
 #include <QWaitCondition>
 #include <QListWidgetItem>
 #include <QClipboard>
@@ -116,13 +117,13 @@ public:
 		, m_redrawRequested(false)
 	{}
 		
-	void setData(const QRegExp& regExp,QTextDocument::FindFlags flags);
+	void setData(const RBXRegExp& regExp,QTextDocument::FindFlags flags);
 
 	void setAutoFindNext(bool value) { m_goToNextItem = value; }
 
 private:
 
-	QRegExp toSearch;
+	RBXRegExp toSearch;
 	QTextDocument::FindFlags searchFlags;
 
 	void doWork();
@@ -130,7 +131,7 @@ private:
 	bool findInBlockNoCursor(
 		const QString&				text, 
 		int							startOfBlock,
-		const QRegExp&              expression, 
+		const RBXRegExp&              expression, 
 		int                         offset,
 		QTextDocument::FindFlags    options, 
 		int&						start,
@@ -222,16 +223,16 @@ protected:
     /**
      * IFindListener
      */
-    virtual bool find(bool loop,const QRegExp& regExp,QTextDocument::FindFlags flags);
-    virtual void replace(const QString& text,const QRegExp& regExp,QTextDocument::FindFlags flags);
+    virtual bool find(bool loop,const RBXRegExp& regExp,QTextDocument::FindFlags flags);
+    virtual void replace(const QString& text,const RBXRegExp& regExp,QTextDocument::FindFlags flags);
     virtual QString getSelectedText();
     virtual bool hasSelection();
     virtual void goToStart(QTextDocument::FindFlags flags);
 
 	virtual void moveNext(bool foward);
 
-	virtual void replaceNext(const QRegExp& rx, const QString& text);
-	virtual void replaceAll(const QRegExp& rx, const QString& text);
+	virtual void replaceNext(const RBXRegExp& rx, const QString& text);
+	virtual void replaceAll(const RBXRegExp& rx, const QString& text);
 
 	void homeEvent(QKeyEvent* e);
 	void endEvent(QKeyEvent* e);
@@ -289,14 +290,14 @@ private:
 
     bool findInBlock(
         const QTextBlock&           block, 
-        const QRegExp&              expression, 
+        const RBXRegExp&              expression, 
         int                         offset,
         QTextDocument::FindFlags    options, 
         QTextCursor&                cursor );
 
     QTextCursor findInDoc(
         const QTextDocument&        doc,
-        const QRegExp&              expr,
+        const RBXRegExp&              expr,
         const QTextCursor&          from,
         QTextDocument::FindFlags    options );
 

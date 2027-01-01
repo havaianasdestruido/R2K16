@@ -8,7 +8,7 @@
 // Qt Headers
 #include <QDialog>
 #include <QTextDocument>
-#include <QRegExp>
+#include "QtCompat.h"
 #include <QComboBox>
 
 #include "RobloxFindWidget.h"
@@ -29,16 +29,16 @@ public:
      * Finds the item after the current cursor location.
      *   The cursor will be moved to the new item and the item selected.
      */
-    virtual bool find(bool loop,const QRegExp& regExp,QTextDocument::FindFlags flags) = 0;
+    virtual bool find(bool loop,const RBXRegExp& regExp,QTextDocument::FindFlags flags) = 0;
 
 	virtual void moveNext(bool forward) = 0;
     /**
      * Replaces the text for the current item.
      */
-    virtual void replace(const QString& text,const QRegExp& regExp,QTextDocument::FindFlags flags) = 0;
+    virtual void replace(const QString& text,const RBXRegExp& regExp,QTextDocument::FindFlags flags) = 0;
 
-	virtual void replaceNext(const QRegExp& rx, const QString& text) = 0;
-	virtual void replaceAll(const QRegExp& rx, const QString& text) = 0;
+	virtual void replaceNext(const RBXRegExp& rx, const QString& text) = 0;
+	virtual void replaceAll(const RBXRegExp& rx, const QString& text) = 0;
 
     /**
      * Get the text at the current cursor location.
@@ -75,7 +75,7 @@ public:
 
     bool find(bool forward,bool loop);
 
-    bool getSearchParameters(bool forward,QRegExp& outRegExp,QTextDocument::FindFlags& outflags);
+    bool getSearchParameters(bool forward,RBXRegExp& outRegExp,QTextDocument::FindFlags& outflags);
 
 public Q_SLOTS:
 
@@ -186,7 +186,7 @@ public:
 	
 	void activate(bool showReplace = false);
 
-	QRegExp getSearchString();
+	RBXRegExp getSearchString();
 
 	Q_INVOKABLE void setNumberOfFoundResults(int number);
 

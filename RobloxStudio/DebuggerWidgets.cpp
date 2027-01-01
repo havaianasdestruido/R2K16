@@ -569,10 +569,11 @@ void CallStackWidget::onCurrentIndexChanged(int index)
 		{
 			// update current thread
 			QString text = m_pScriptDebuggersList->itemText(index);
-			QRegExp exp("\\((.*)\\)");
-			if(exp.indexIn(text) >= 0)
+			RBXRegExp exp("\\((.*)\\)");
+			RBXRegExpMatch expMatch = rbxRegExpMatch(exp, text);
+			if(expMatch.index >= 0)
 			{
-				int threadID = exp.cap(1).toInt(0, 16);
+				int threadID = expMatch.cap(1).toInt(0, 16);
 				pDebuggerClient->setCurrentThread(threadID);
 			}
 

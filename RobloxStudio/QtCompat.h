@@ -170,3 +170,140 @@ inline int rbxPhysicalDpiX()
     return QApplication::desktop()->physicalDpiX();
 #endif
 }
+
+// QRegExp was removed from QtCore in Qt 6 (it lives in the
+// separate Qt5Compat module, which this port deliberately does
+// not take on: docs/linux-qt6-plan.md step 4). RBXRegExp is
+// QRegularExpression on Qt 6 and QRegExp on Qt 4. Most call
+// sites only pass the object to QString/QTextDocument methods
+// (contains, indexOf, split, replace, find, ...) that take the
+// respective type in both versions, so the alias alone carries
+// them. The stateful QRegExp API -- indexIn/lastIndexIn storing
+// cap()/matchedLength() on the object, setCaseSensitivity,
+// setPatternSyntax(FixedString) -- has no QRegularExpression
+// equivalent and goes through the helpers below.
+//
+// Pattern syntax: the patterns in the tree are already PCRE
+// compatible ((?:...), \b, \d, character classes); QRegExp's
+// default RegExp2 syntax and QRegularExpression agree on them.
+// Greediness and anchoring were reviewed per call site in the
+// step 4 commit; no site relied on QRegExp's exactMatch or
+// minimal matching.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QRegularExpression>
+typedef QRegularExpression RBXRegExp;
+#else
+#include <QRegExp>
+typedef QRegExp RBXRegExp;
+#endif
+#include <QStringList>
+
+// Result of one match, replacing QRegExp's stored state.
+// index/matchedLength are -1 when there is no match, as with
+// QRegExp::indexIn/matchedLength.
+struct RBXRegExpMatch
+{
+    RBXRegExpMatch() : index(-1), matchedLength(-1) {}
+    int index;
+    int matchedLength;
+    QStringList captures;
+    QString cap(int nth = 0) const
+    {
+        return (nth >= 0 && nth < captures.size()) ? captures.at(nth)
+                                                   : QString();
+    }
+};
+
+// QRegExp::indexIn(text, offset), or lastIndexIn(text, offset)
+// when backward is true. QRegularExpression has no backward
+// search, so the backward form tries each start position from
+// offset down to 0 and takes the first that matches exactly
+// there; that preserves lastIndexIn's overlapping-match
+// behaviour (a globalMatch scan would skip overlaps). The
+// searched texts are single editor lines/blocks, so the
+// quadratic worst case is bounded by line length.
+inline RBXRegExpMatch rbxRegExpMatch(const RBXRegExp& regExp,
+                                     const QString& text,
+                                     int offset = 0,
+                                     bool backward = false)
+{
+    RBXRegExpMatch result;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    if (!backward)
+    {
+        QRegularExpressionMatch match = regExp.match(text, offset);
+        if (match.hasMatch())
+        {
+            result.index = static_cast<int>(match.capturedStart());
+            result.matchedLength =
+                static_cast<int>(match.capturedLength());
+            result.captures = match.capturedTexts();
+        }
+        return result;
+    }
+    int start = (offset < 0) ? text.length() : offset;
+    if (start > text.length())
+        start = text.length();
+    for (int pos = start; pos >= 0; --pos)
+    {
+        QRegularExpressionMatch match = regExp.match(text, pos);
+        if (match.hasMatch() && match.capturedStart() == pos)
+        {
+            result.index = pos;
+            result.matchedLength =
+                static_cast<int>(match.capturedLength());
+            result.captures = match.capturedTexts();
+            return result;
+        }
+    }
+    return result;
+#else
+    RBXRegExp copy(regExp);
+    result.index = backward ? copy.lastIndexIn(text, offset)
+                            : copy.indexIn(text, offset);
+    if (result.index != -1)
+    {
+        result.matchedLength = copy.matchedLength();
+        for (int i = 0; i <= copy.captureCount(); ++i)
+            result.captures.append(copy.cap(i));
+    }
+    return result;
+#endif
+}
+
+inline void rbxRegExpSetCaseSensitivity(RBXRegExp& regExp,
+                                        Qt::CaseSensitivity sensitivity)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QRegularExpression::PatternOptions options = regExp.patternOptions();
+    if (sensitivity == Qt::CaseInsensitive)
+        options |= QRegularExpression::CaseInsensitiveOption;
+    else
+        options &= ~QRegularExpression::CaseInsensitiveOption;
+    regExp.setPatternOptions(options);
+#else
+    regExp.setCaseSensitivity(sensitivity);
+#endif
+}
+
+// QRegExp::setPatternSyntax(QRegExp::FixedString): treat the
+// already-set pattern as literal text. On Qt 6 that is escaping
+// the pattern; call after setPattern()/construction, as the
+// call sites do.
+inline void rbxRegExpSetFixedString(RBXRegExp& regExp)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    regExp.setPattern(QRegularExpression::escape(regExp.pattern()));
+#else
+    regExp.setPatternSyntax(QRegExp::FixedString);
+#endif
+}
+
+inline QString rbxRegExpEscape(const QString& text)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    return QRegularExpression::escape(text);
+#else
+    return QRegExp::escape(text);
+#endif
+}

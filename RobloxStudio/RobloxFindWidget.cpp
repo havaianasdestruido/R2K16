@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 
 #include <Qt>
 #include <QWidget>
@@ -342,7 +343,7 @@ void RobloxFindWidget::searchScriptChain(int index, const QString& sourceText, s
 QTextCursor RobloxFindWidget::findNextInScript(const QTextDocument& doc, const QString& findStr, const QTextCursor& cursor, QTextDocument::FindFlags flags, bool regExp)
 {
 	if (regExp)
-		return doc.find(QRegExp(findStr), cursor, flags);
+		return doc.find(RBXRegExp(findStr), cursor, flags);
 	else
 		return doc.find(findStr, cursor, flags);
 }

@@ -2892,7 +2892,7 @@ void PropertyItem::init(const QString &itemName)
 
         RBX::Reflection::Metadata::Item* metadata = RBX::Reflection::Metadata::Reflection::singleton()->get(*m_pPropertyDescriptor);
         if ( metadata && !metadata->description.empty() )
-			setToolTip(0,QtUtilities::wrapText(QString::fromStdString(metadata->description).replace(QRegExp("<a href.*(\\/a>|\\/>)"), ""),80));
+			setToolTip(0,QtUtilities::wrapText(QString::fromStdString(metadata->description).replace(RBXRegExp("<a href.*(\\/a>|\\/>)"), ""),80));
 	}
 	else if (m_pParentItem)
 	{

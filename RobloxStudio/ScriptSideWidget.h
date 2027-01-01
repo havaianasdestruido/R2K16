@@ -9,6 +9,7 @@
 #include <QWidget>
 #include <QList>
 #include <QStyle>
+#include "QtCompat.h"
 
 // Roblox Headers
 #include "reflection/Property.h"
@@ -16,7 +17,6 @@
 class ScriptTextEditor;
 
 class QTextBlock;
-class QRegExp;
 class QFont;
 
 class ScriptSideWidget : public QWidget
@@ -59,8 +59,8 @@ private:
     QTextBlock findFoldClosing(QTextBlock& block);
     
     ScriptTextEditor* m_pScriptEditor;
-    QRegExp           m_startFoldExp;
-    QRegExp           m_endFoldExp;
+    RBXRegExp           m_startFoldExp;
+    RBXRegExp           m_endFoldExp;
     QFont             m_font;
     int               m_foldArea;
 	int               m_debugArea;

@@ -233,7 +233,7 @@ namespace Studio {
 
 		bool invalidFormat = false;
 
-		if (replacementText.contains(QRegExp("[^a-zA-Z0-9_]")) || replacementText.contains(QRegExp("^[0-9]+$")))
+		if (replacementText.contains(RBXRegExp("[^a-zA-Z0-9_]")) || replacementText.contains(RBXRegExp("^[0-9]+$")))
 			invalidFormat = true;
 
         if (typeOfItem == FUNCTION_ITEM)
@@ -247,7 +247,7 @@ namespace Studio {
 
         //Replace
         int offset = cursorIndex - text.size() - 1;
-        QString previousText = text.left(text.lastIndexOf(QRegExp(FFlag::StudioVariableIntellesense ? "[^a-zA-Z0-9_]" : "[\\.\\:]"), offset) + 1);
+        QString previousText = text.left(text.lastIndexOf(RBXRegExp(FFlag::StudioVariableIntellesense ? "[^a-zA-Z0-9_]" : "[\\.\\:]"), offset) + 1);
         QString postText = text.right(text.size() - cursorIndex);
 
 		if (invalidFormat)
@@ -274,14 +274,14 @@ namespace Studio {
     QString Intellesense::getPreviousWord(const QString& text, int index)
     {
         int pos = index + 1;
-        QStringList stringList = text.split(QRegExp(FFlag::StudioIntellisenseAllowUnderscore ? "[^a-zA-Z\\d\\.\\:\\_]" : "[^a-zA-Z\\d\\.\\:]"));
+        QStringList stringList = text.split(RBXRegExp(FFlag::StudioIntellisenseAllowUnderscore ? "[^a-zA-Z\\d\\.\\:\\_]" : "[^a-zA-Z\\d\\.\\:]"));
 
         for (QStringList::iterator i = stringList.begin(); i != stringList.end(); ++i)
         {
             pos -= i->size() + 1;
 
             if (pos <= 0)
-                return i->left(i->lastIndexOf(QRegExp("[\\.\\:]")));
+                return i->left(i->lastIndexOf(RBXRegExp("[\\.\\:]")));
         }
         return QString("");
     }
@@ -289,7 +289,7 @@ namespace Studio {
     QString Intellesense::getCurrentWord(const QString& text, int index)
     {
         int pos = index + 1;
-        QStringList stringList = text.split(QRegExp(FFlag::StudioIntellisenseAllowUnderscore ? "[^a-zA-Z\\d\\_]" : "[^a-zA-Z\\d]"));
+        QStringList stringList = text.split(RBXRegExp(FFlag::StudioIntellisenseAllowUnderscore ? "[^a-zA-Z\\d\\_]" : "[^a-zA-Z\\d]"));
 
         for (QStringList::iterator i = stringList.begin(); i != stringList.end(); ++i)
         {
@@ -303,7 +303,7 @@ namespace Studio {
 
 	bool Intellesense::isAfterDeclarationKeyword(const QString& text, int index)
 	{
-		QStringList stringList = text.split(QRegExp("\\s"));
+		QStringList stringList = text.split(RBXRegExp("\\s"));
 
 		bool previousWordIsKeyword = false;
 		int pos = 0;
@@ -400,10 +400,11 @@ namespace Studio {
 			return 0;
 
 		bool gettingService = false;
-		QRegExp service(FFlag::StudioIntellisenseCodeExecutionFixEnabled ? "([gG]ame:(?:Find|Get)Service\\([^)]+\\)[.a-zA-Z\\d]*)([.:][a-zA-Z\\d]*)$" : "([gG]ame:(?:Find|Get)Service\\(.+\\))[.:][a-zA-Z\\d]*$");
-		gettingService = service.indexIn(text) > -1;
+		RBXRegExp service(FFlag::StudioIntellisenseCodeExecutionFixEnabled ? "([gG]ame:(?:Find|Get)Service\\([^)]+\\)[.a-zA-Z\\d]*)([.:][a-zA-Z\\d]*)$" : "([gG]ame:(?:Find|Get)Service\\(.+\\))[.:][a-zA-Z\\d]*$");
+		RBXRegExpMatch serviceMatch = rbxRegExpMatch(service, text);
+		gettingService = serviceMatch.index > -1;
 		if (gettingService) {
-			previousWord = service.cap(1);
+			previousWord = serviceMatch.cap(1);
 			searchDatamodel = true;
 		}
 		
@@ -411,7 +412,7 @@ namespace Studio {
             return 0;
         
         //getting last intellesense triggering character
-        QChar previousDivider = text.at(qMax(text.lastIndexOf(QRegExp("[^a-zA-Z\\d\\_]"), index - text.size() - 1), 0));
+        QChar previousDivider = text.at(qMax(text.lastIndexOf(RBXRegExp("[^a-zA-Z\\d\\_]"), index - text.size() - 1), 0));
         if (previousDivider != '.' && previousDivider != ':')
 		{
 			if (FFlag::StudioVariableIntellesense && result)
@@ -1230,8 +1231,8 @@ namespace Studio {
         QString header = text.left(breakPos);
         QString body = text.mid(breakPos);
 
-        header = header.remove(QRegExp("<[^>]*>"));
-        body = body.remove(QRegExp("<[^>]*>"));
+        header = header.remove(RBXRegExp("<[^>]*>"));
+        body = body.remove(RBXRegExp("<[^>]*>"));
 
         QFont boldFont = toolTipLabel->font();
         boldFont.setBold(true);

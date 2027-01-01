@@ -100,7 +100,7 @@ void BasicFindDialog::textToFindChanged()
     UpdateUIManager::Instance().getMainWindow().findPreviousAction->setEnabled(bEnable);
 }
 
-bool BasicFindDialog::getSearchParameters(bool forward,QRegExp& outRegExp,QTextDocument::FindFlags& outflags)
+bool BasicFindDialog::getSearchParameters(bool forward,RBXRegExp& outRegExp,QTextDocument::FindFlags& outflags)
 {
     QString toSearch = m_pFindEdit->text();
 	FindReplaceProvider::instance().setSearchStr(toSearch);
@@ -121,8 +121,8 @@ bool BasicFindDialog::getSearchParameters(bool forward,QRegExp& outRegExp,QTextD
     outRegExp.setPattern(toSearch);
 
     if ( !m_pRegExCheckBox->isChecked() )
-        outRegExp.setPatternSyntax(QRegExp::FixedString);
-    outRegExp.setCaseSensitivity(m_pCaseCheckBox->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
+        rbxRegExpSetFixedString(outRegExp);
+    rbxRegExpSetCaseSensitivity(outRegExp, m_pCaseCheckBox->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
 
     if ( !outRegExp.isValid() )
         return false;
@@ -132,7 +132,7 @@ bool BasicFindDialog::getSearchParameters(bool forward,QRegExp& outRegExp,QTextD
 
 bool BasicFindDialog::find(bool forward,bool loop) 
 {
-    QRegExp regExp;
+    RBXRegExp regExp;
     QTextDocument::FindFlags flags;
     
     if ( !getSearchParameters(forward,regExp,flags) )
@@ -450,7 +450,7 @@ void ReplaceDialog::replace()
 	if ( !m_pFindListener )
 		return;
 
-    QRegExp regExp;
+    RBXRegExp regExp;
     QTextDocument::FindFlags flags;
     
     if ( !getSearchParameters(true,regExp,flags) )
@@ -467,7 +467,7 @@ void ReplaceDialog::replaceAll()
 	if ( !m_pFindListener )
 		return;
 
-    QRegExp regExp;
+    RBXRegExp regExp;
     QTextDocument::FindFlags flags;
     
     if ( !getSearchParameters(true,regExp,flags) )
@@ -496,11 +496,11 @@ bool ReplaceDialog::isSelectionValid()
 		QString toSearch = m_pFindEdit->text();
 		if ( !toSearch.isEmpty() )
 		{
-			QRegExp reg(toSearch);
+			RBXRegExp reg(toSearch);
 			if ( !m_pRegExCheckBox->isChecked() )
-				reg.setPatternSyntax(QRegExp::FixedString);
+				rbxRegExpSetFixedString(reg);
 
-			reg.setCaseSensitivity(m_pCaseCheckBox->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
+			rbxRegExpSetCaseSensitivity(reg, m_pCaseCheckBox->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
 
 			//selection and replacement string should be matching
 			if ( selectedText.indexOf(reg) == 0 )
@@ -887,14 +887,14 @@ void EmbeddedFindReplaceWidget::setNumberOfFoundResults(int number)
 	m_pNumberOfResultsFound->setText(QString("  %1 occurrences found").arg(number));
 }
 
-QRegExp EmbeddedFindReplaceWidget::getSearchString()
+RBXRegExp EmbeddedFindReplaceWidget::getSearchString()
 {
-	QRegExp rx(m_pFindComboBox->lineEdit()->text());
+	RBXRegExp rx(m_pFindComboBox->lineEdit()->text());
 
 	if (!m_pRegularExpressionButton->isChecked())
-		rx.setPatternSyntax(QRegExp::FixedString);
+		rbxRegExpSetFixedString(rx);
 
-	rx.setCaseSensitivity(m_pMatchCaseButton->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
+	rbxRegExpSetCaseSensitivity(rx, m_pMatchCaseButton->isChecked() ? Qt::CaseSensitive : Qt::CaseInsensitive);
 
 	return rx;
 }
