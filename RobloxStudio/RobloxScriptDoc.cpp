@@ -467,14 +467,22 @@ bool RobloxScriptDoc::doHandleAction(const QString& actionID, bool isChecked)
 	if (keySequence.matches(QKeySequence::MoveToNextPage) == QKeySequence::ExactMatch)
 	{
 		if (m_pTextEdit)
-			m_pTextEdit->keyPressEvent(new QKeyEvent(QEvent::KeyPress, Qt::Key_PageDown, 0));
+		{
+			// Stack event: keyPressEvent does not take ownership,
+			// so the heap event leaked on every page key.
+			QKeyEvent pageDownEvent(QEvent::KeyPress, Qt::Key_PageDown, Qt::NoModifier);
+			m_pTextEdit->keyPressEvent(&pageDownEvent);
+		}
 
 		handled = true;
 	}
 	if (keySequence.matches(QKeySequence::MoveToPreviousPage) == QKeySequence::ExactMatch)
 	{
 		if (m_pTextEdit)
-			m_pTextEdit->keyPressEvent(new QKeyEvent(QEvent::KeyPress, Qt::Key_PageUp, 0));
+		{
+			QKeyEvent pageUpEvent(QEvent::KeyPress, Qt::Key_PageUp, Qt::NoModifier);
+			m_pTextEdit->keyPressEvent(&pageUpEvent);
+		}
 
 		handled = true;
 	}
