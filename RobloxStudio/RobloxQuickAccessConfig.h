@@ -9,6 +9,7 @@
 #include <QPointer>
 #include <QStack>
 #include <QAction>
+#include <QPoint>
 
 #include "RobloxSavingStateDialog.h"
 
@@ -16,13 +17,16 @@ class RobloxMainWindow;
 class QAbstractButton;
 class QDialogButtonBox;
 class QWidget;
-// Linux native ribbon (docs/linux-ribbon.md): there is no
-// QTitanRibbon quick-access bar to configure, so the Qtitan type
-// only exists in the qtitan backend (and in the Windows/macOS IDE
-// builds, which never define RBX_STUDIO_RIBBON_NATIVE). The
-// stored action collection below is backend-neutral config and
-// round-trips unchanged; only the bar itself is absent native.
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
+// Linux native ribbon (docs/linux-ribbon.md): the quick-access
+// bar is NativeToolBar's plain QToolBar
+// (NativeToolBar::quickAccessToolBar()), retargeted below; the
+// Qtitan type only exists in the qtitan backend (and in the
+// Windows/macOS IDE builds, which never define
+// RBX_STUDIO_RIBBON_NATIVE). The stored action collection is
+// backend-neutral config and round-trips unchanged either way.
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+class QToolBar;
+#else
 namespace Qtitan {
 	class RibbonQuickAccessBar;
 };
@@ -221,16 +225,30 @@ Q_SIGNALS:
 private Q_SLOTS:
 	void updateQuickAccessMenu(QMenu* pMenu);
 	void updateActionVisiblity(QAction* action);
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	void onQuickAccessContextMenu(const QPoint& pos);
+#endif
 
 	void onExtensionMenuShow();
 	void onExtensionMenuHide();
 
 private:
 	RobloxQuickAccessConfig();
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// Lazily resolves NativeToolBar::quickAccessToolBar() (the
+	// singleton can be constructed before the native layout is
+	// built, or in the classic layout where there is none),
+	// hooks its extension/context menus once, and seeds the
+	// default/current collections from the XML-populated bar
+	// the first time it is found. Returns NULL when there is
+	// no native quick-access toolbar; callers then only update
+	// the stored collection, as before this retarget.
+	QToolBar* nativeQuickAccessToolBar();
+#endif
 
 	RobloxMainWindow*              m_pMainWindow;
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
-	QWidget*                       m_pQuickAccessBar; // always NULL native: no Qtitan bar
+	QToolBar*                      m_pQuickAccessBar; // NativeToolBar::quickAccessToolBar(), may be NULL until resolved
 #else
 	Qtitan::RibbonQuickAccessBar*  m_pQuickAccessBar;
 #endif

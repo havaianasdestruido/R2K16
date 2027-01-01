@@ -7,8 +7,12 @@
 #include "QtCompat.h"
 #include "RobloxQuickAccessConfig.h"
 
+#include <QActionGroup>
 #include <QDialogButtonBox>
 #include <QKeyEvent>
+#include <QMenu>
+#include <QToolBar>
+#include <QToolButton>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -17,6 +21,9 @@
 #include <QPainter>
 
 #include "RobloxMainWindow.h"
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+#include "NativeToolBar.h"
+#endif
 #include "UpdateUIManager.h"
 #include "PluginAction.h"
 #include "QtUtilities.h"
@@ -31,6 +38,32 @@ static const QString QuickAccessActionShortcutKey = "shortcut";
 static const QString QuickAccessProxyActionExt    = "_proxyAct";
 
 static const char* sProp_DisableForQuickAccess    = "disableForQuickAccess";
+
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+// Native quick-access helpers. A QToolBar has no per-action
+// visibility API like Qtitan's setActionVisible(): the action's
+// own visibility is global (menus, pages), so visibility in
+// this bar is the tool button's hidden flag. isHidden(), not
+// isVisible(): the latter is also false while an ancestor is
+// not shown yet, which would read every action as hidden.
+static bool isCustomizeQuickAccessAction(QAction* action)
+{
+	return action && action->objectName() == "customizeQuickAccessAction";
+}
+
+static void setNativeQuickAccessActionVisible(QToolBar* bar, QAction* action, bool visible)
+{
+	if (QWidget* widget = bar->widgetForAction(action))
+		widget->setVisible(visible);
+}
+
+static bool nativeQuickAccessActionVisible(QToolBar* bar, QAction* action, bool fallback)
+{
+	if (QWidget* widget = bar->widgetForAction(action))
+		return !widget->isHidden();
+	return fallback;
+}
+#endif // RBX_STUDIO_RIBBON_NATIVE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // ActionItemDelegate
@@ -632,9 +665,13 @@ RobloxQuickAccessConfig::RobloxQuickAccessConfig()
 , m_pluginHostInitialized(false)
 {
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
-	// Native toolbar backend: no QTitanRibbon quick-access bar
-	// exists to hook the customize menu into (docs/linux-ribbon.md).
+	// Native toolbar backend: drive NativeToolBar's QToolBar
+	// (docs/linux-ribbon.md). It may not exist yet (singleton
+	// constructed before setupNativeToolBar(), or classic
+	// layout); nativeQuickAccessToolBar() resolves it lazily
+	// on first use instead of dereferencing a missing bar.
 	m_pQuickAccessBar = NULL;
+	nativeQuickAccessToolBar();
 #else
 	m_pQuickAccessBar = m_pMainWindow->ribbonBar() ? m_pMainWindow->ribbonBar()->getQuickAccessBar() : NULL;
 	connect(m_pQuickAccessBar, SIGNAL(showCustomizeMenu(QMenu*)), this, SLOT(updateQuickAccessMenu(QMenu*)));
@@ -658,8 +695,88 @@ RobloxQuickAccessConfig::RobloxQuickAccessConfig()
 #endif // !RBX_STUDIO_RIBBON_NATIVE
 }
 
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+QToolBar* RobloxQuickAccessConfig::nativeQuickAccessToolBar()
+{
+	if (m_pQuickAccessBar)
+		return m_pQuickAccessBar;
+	if (!m_pMainWindow || !m_pMainWindow->nativeToolBar())
+		return NULL;
+
+	m_pQuickAccessBar = m_pMainWindow->nativeToolBar()->quickAccessToolBar();
+	if (!m_pQuickAccessBar)
+		return NULL;
+
+	if (!m_pQuickAccessBar->property("rbxQuickAccessHooked").toBool())
+	{
+		m_pQuickAccessBar->setProperty("rbxQuickAccessHooked", true);
+
+		// Same extension-menu hack as the Qtitan bar: QToolBar's
+		// overflow button carries the same object name, so the
+		// "Customize..." entry lands in the overflow menu too.
+		QList<QToolButton*> toolButtons = m_pQuickAccessBar->findChildren<QToolButton*>();
+		for (int jj = 0; jj < toolButtons.size(); ++jj)
+		{
+			QToolButton* button = toolButtons.at(jj);
+			if (button->objectName() == "qt_toolbar_ext_button" && button->menu())
+			{
+				connect(button->menu(), SIGNAL(aboutToShow()), this, SLOT(onExtensionMenuShow()));
+				connect(button->menu(), SIGNAL(aboutToHide()), this, SLOT(onExtensionMenuHide()));
+				break;
+			}
+		}
+
+		// Right-click on the bar: Qtitan emitted
+		// showCustomizeMenu(QMenu*); the native equivalent is a
+		// custom context menu (see onQuickAccessContextMenu).
+		m_pQuickAccessBar->setContextMenuPolicy(Qt::CustomContextMenu);
+		connect(m_pQuickAccessBar, SIGNAL(customContextMenuRequested(QPoint)),
+			this, SLOT(onQuickAccessContextMenu(QPoint)));
+	}
+
+	// First sight of the XML-populated bar: seed defaults (for
+	// restoreDefaults) and the current collection (for the
+	// customize dialog) from what is actually on it, minus the
+	// separator and the customize action NativeToolBar appends.
+	// loadQuickAccessConfig()/recreateQuickAccessBar() replace
+	// this seed with the saved/configured set.
+	if (m_currentQuickAccessBarActions.isEmpty() && m_defaultQuickAccessBarActions.isEmpty())
+	{
+		QList<QAction*> barActions = m_pQuickAccessBar->actions();
+		for (int ii = 0; ii < barActions.size(); ++ii)
+		{
+			QAction* action = barActions.at(ii);
+			if (action->isSeparator() || isCustomizeQuickAccessAction(action))
+				continue;
+			ActionData data(action,
+				nativeQuickAccessActionVisible(m_pQuickAccessBar, action, true), true);
+			m_defaultQuickAccessBarActions.append(data);
+			m_currentQuickAccessBarActions.append(data);
+		}
+	}
+	return m_pQuickAccessBar;
+}
+
+void RobloxQuickAccessConfig::onQuickAccessContextMenu(const QPoint& pos)
+{
+	QToolBar* bar = nativeQuickAccessToolBar();
+	if (!bar)
+		return;
+	// Keep the standard toolbar-visibility popup and append the
+	// customize entry, as the Qtitan customize menu did.
+	QMenu* menu = m_pMainWindow->createPopupMenu();
+	if (!menu)
+		menu = new QMenu(bar);
+	updateQuickAccessMenu(menu);
+	menu->exec(bar->mapToGlobal(pos));
+	delete menu;
+}
+#endif // RBX_STUDIO_RIBBON_NATIVE
+
 void RobloxQuickAccessConfig::updateQuickAccessMenu(QMenu* pMenu)
 {
+	if (!pMenu || !m_pMainWindow->customizeQuickAccessAction)
+		return;
 	pMenu->addSeparator()->setText(tr("Advanced Customization"));
 	pMenu->addAction(m_pMainWindow->customizeQuickAccessAction);
 }
@@ -667,9 +784,18 @@ void RobloxQuickAccessConfig::updateQuickAccessMenu(QMenu* pMenu)
 void RobloxQuickAccessConfig::updateActionVisiblity(QAction* action)
 {
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
-	// No Qtitan bar to read visibility back from; the stored
-	// collection keeps the visibility it was configured with.
+	// Read visibility back from the native bar's tool buttons.
 	(void)action;
+	if (QToolBar* bar = nativeQuickAccessToolBar())
+	{
+		QuickAccessActionCollection::iterator iter = m_currentQuickAccessBarActions.begin();
+		while (iter != m_currentQuickAccessBarActions.end())
+		{
+			if (iter->action && bar->actions().contains(iter->action))
+				iter->isVisible = nativeQuickAccessActionVisible(bar, iter->action, iter->isVisible);
+			++iter;
+		}
+	}
 #else
 	QuickAccessActionCollection::iterator iter = m_currentQuickAccessBarActions.begin();
 	while (iter != m_currentQuickAccessBarActions.end())
@@ -695,7 +821,8 @@ void RobloxQuickAccessConfig::onExtensionMenuHide()
 	QMenu* menu = qobject_cast<QMenu*>(sender());
 	if (menu)
 	{
-		menu->removeAction(m_pSeparationAction);
+		if (m_pSeparationAction)
+			menu->removeAction(m_pSeparationAction);
 		menu->removeAction(m_pMainWindow->customizeQuickAccessAction);
 	}
 }
@@ -711,24 +838,53 @@ void RobloxQuickAccessConfig::restoreDefaults()
 
 void RobloxQuickAccessConfig::recreateQuickAccessBar(const QuickAccessActionCollection& quickAccessBarActions)
 {
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	QToolBar* nativeBar = nativeQuickAccessToolBar();
+	QAction* customizeAction = NULL;
+	if (nativeBar)
+	{
+		nativeBar->setUpdatesEnabled(false);
+		// The configured set replaces the whole bar, including
+		// XML-seeded actions that are not in the collection;
+		// the customize action is kept aside and re-appended
+		// last (with its separator) after the configured set.
+		QList<QAction*> barActions = nativeBar->actions();
+		for (int ii = 0; ii < barActions.size(); ++ii)
+		{
+			if (isCustomizeQuickAccessAction(barActions.at(ii)))
+				customizeAction = barActions.at(ii);
+			nativeBar->removeAction(barActions.at(ii));
+		}
+	}
+#else
 	if (m_pQuickAccessBar)
 		m_pQuickAccessBar->setUpdatesEnabled(false);
+#endif
+
+	// Snapshot both collections first: removeFromQuickAccessBar
+	// erases from m_currentQuickAccessBarActions, so iterating
+	// that list while removing from it was iterator
+	// invalidation (a crash on Qt 6, where QList::erase really
+	// moves the tail), and the configured set may alias the
+	// current collection itself.
+	const QuickAccessActionCollection configuredActions = quickAccessBarActions;
+	const QuickAccessActionCollection previousActions = m_currentQuickAccessBarActions;
+	m_currentQuickAccessBarActions.clear();
 
 	// first remove all existing actions from Quick Access bar
 	QList<QAction*> proxyActions;
-	QuickAccessActionCollection::iterator quickAccessActionIter = m_currentQuickAccessBarActions.begin();
-	while (quickAccessActionIter != m_currentQuickAccessBarActions.end())
+	QuickAccessActionCollection::const_iterator quickAccessActionIter = previousActions.constBegin();
+	while (quickAccessActionIter != previousActions.constEnd())
 	{
 		if (qobject_cast<QuickAccessBarProxyAction*>(quickAccessActionIter->action))
 			proxyActions.append(quickAccessActionIter->action);
 		removeFromQuickAccessBar(quickAccessActionIter->action);
 		++quickAccessActionIter;
 	}
-	m_currentQuickAccessBarActions.clear();
 
 	// now add actions
-	QuickAccessActionCollection::const_iterator iter = quickAccessBarActions.constBegin();
-	while (iter != quickAccessBarActions.constEnd()) 
+	QuickAccessActionCollection::const_iterator iter = configuredActions.constBegin();
+	while (iter != configuredActions.constEnd()) 
 	{
 		// if the action is initialized then directly add to quickaccess bar
 		if (iter->isInitialized)
@@ -754,8 +910,20 @@ void RobloxQuickAccessConfig::recreateQuickAccessBar(const QuickAccessActionColl
 		++proxyActionsIter;
 	}
 
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	if (nativeBar)
+	{
+		if (customizeAction)
+		{
+			nativeBar->addSeparator();
+			nativeBar->addAction(customizeAction);
+		}
+		nativeBar->setUpdatesEnabled(true);
+	}
+#else
 	if (m_pQuickAccessBar)
 		m_pQuickAccessBar->setUpdatesEnabled(true);
+#endif
 }
 
 bool RobloxQuickAccessConfig::loadQuickAccessConfig()
@@ -767,6 +935,26 @@ bool RobloxQuickAccessConfig::loadQuickAccessConfig()
 		settings.endArray();
 		return false;
 	}
+
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// A saved configuration replaces the XML seed wholesale:
+	// clear the seeded collection and bar first, or entries the
+	// user removed would survive and saved entries would be
+	// duplicated in the collection. (NativeToolBar's
+	// quickAccessVisible hook already filtered the XML bar by
+	// this same saved array; this makes the config the owner.)
+	if (QToolBar* bar = nativeQuickAccessToolBar())
+	{
+		QList<QAction*> barActions = bar->actions();
+		for (int ii = 0; ii < barActions.size(); ++ii)
+		{
+			if (!barActions.at(ii)->isSeparator() &&
+				!isCustomizeQuickAccessAction(barActions.at(ii)))
+				bar->removeAction(barActions.at(ii));
+		}
+	}
+	m_currentQuickAccessBarActions.clear();
+#endif
 
 	QString objectName;
 	for (int i = 0; i < size; ++i) 
@@ -849,8 +1037,6 @@ void RobloxQuickAccessConfig::addToQuickAccessBar(QAction* actionToAdd, bool vis
 {
 	if (!actionToAdd)
 		return;
-	// Native backend: m_pQuickAccessBar is NULL and only the
-	// stored collection below is updated (see header note).
 
 	QAction* pActionBefore = NULL;
 	// check if we can update already existing proxy action or else add data
@@ -882,8 +1068,45 @@ void RobloxQuickAccessConfig::addToQuickAccessBar(QAction* actionToAdd, bool vis
 	if (m_pQuickAccessBar->isActionVisible(actionToAdd) != visibility)
 		m_pQuickAccessBar->setActionVisible(actionToAdd, visibility);
 #else
-	(void)pActionBefore;
-	(void)visibility;
+	if (QToolBar* bar = nativeQuickAccessToolBar())
+	{
+		// Never duplicate an action already on the bar (the XML
+		// seed and a saved-config load can both name it): move
+		// it to the requested position instead.
+		if (bar->actions().contains(actionToAdd))
+		{
+			if (pActionBefore && pActionBefore != actionToAdd &&
+				bar->actions().contains(pActionBefore))
+			{
+				bar->removeAction(actionToAdd);
+				bar->insertAction(pActionBefore, actionToAdd);
+			}
+		}
+		else if (pActionBefore && bar->actions().contains(pActionBefore))
+		{
+			bar->insertAction(pActionBefore, actionToAdd);
+		}
+		else
+		{
+			// Keep the customize action (and its separator) last.
+			QAction* customizeAction = NULL;
+			QList<QAction*> barActions = bar->actions();
+			for (int ii = 0; ii < barActions.size(); ++ii)
+			{
+				if (isCustomizeQuickAccessAction(barActions.at(ii)))
+				{
+					customizeAction = (ii > 0 && barActions.at(ii - 1)->isSeparator())
+						? barActions.at(ii - 1) : barActions.at(ii);
+					break;
+				}
+			}
+			if (customizeAction)
+				bar->insertAction(customizeAction, actionToAdd);
+			else
+				bar->addAction(actionToAdd);
+		}
+		setNativeQuickAccessActionVisible(bar, actionToAdd, visibility);
+	}
 #endif
 	Q_EMIT actionAdded(actionToAdd);
 }
@@ -908,6 +1131,13 @@ void RobloxQuickAccessConfig::removeFromQuickAccessBar(QAction* actionToRemove)
 	Q_EMIT actionRemoved(actionToRemove);
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	m_pQuickAccessBar->removeAllInstances(actionToRemove);
+#else
+	// QToolBar has no removeAllInstances(): the action lives on
+	// this bar once (addToQuickAccessBar dedupes), and the
+	// overflow/context menus are generated from the bar, so
+	// removing it here removes it from both.
+	if (QToolBar* bar = nativeQuickAccessToolBar())
+		bar->removeAction(actionToRemove);
 #endif
 }
 
@@ -961,6 +1191,8 @@ bool RobloxQuickAccessConfig::updateProxyAction(QAction* action)
 
 bool RobloxQuickAccessConfig::visibleInQuickAccessBar(QAction* action)
 {
+	if (!action)
+		return false;
 	QAction* actionToLookFor = getProxyAction(action);
 	if (!actionToLookFor)
 		actionToLookFor = action;
@@ -976,6 +1208,8 @@ bool RobloxQuickAccessConfig::visibleInQuickAccessBar(QAction* action)
 
 bool RobloxQuickAccessConfig::availableInQuickAccessBar(QAction* action)
 {
+	if (!action)
+		return false;
 	QAction* actionToLookFor = getProxyAction(action);
 	if (!actionToLookFor)
 		actionToLookFor = action;
@@ -992,6 +1226,8 @@ bool RobloxQuickAccessConfig::availableInQuickAccessBar(QAction* action)
 
 QAction* RobloxQuickAccessConfig::getProxyAction(QAction* action)
 {
+	if (!action)
+		return NULL;
 	QString proxyActObjName = action->objectName()  + QuickAccessProxyActionExt;
 	QString actionText      = action->text();
 
