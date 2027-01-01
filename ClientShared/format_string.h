@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdarg>
+#include <stdexcept>
 #include <string>
 #include <fstream>
 #include <vector>

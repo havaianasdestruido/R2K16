@@ -4,8 +4,18 @@
 #endif
 #include "format_string.h"
 
+#include <algorithm>
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <iterator>
+#include <new>
 
-#if defined(__APPLE__) || defined(__ANDROID__)
+#if defined(__APPLE__) || defined(__ANDROID__) || defined(__linux__)
+// POSIX shim for the MSVC helpers used below: vsnprintf(NULL, 0, ...)
+// reports the would-be length, which is exactly _vscprintf. Linux
+// joined Apple/Android here in the Linux port; Windows keeps using
+// the real MSVC functions and is untouched.
 inline int _vscprintf(const char* format, va_list argptr) 
 {
 	return vsnprintf(NULL, 0, format, argptr);
@@ -16,6 +26,7 @@ inline int vsnprintf_s(char *buffer,
 		size_t count,
 		const char *format,
 		va_list argptr) {
+   (void)count; // _TRUNCATE semantics: sizeOfBuffer already bounds it
    return vsnprintf(buffer, sizeOfBuffer, format, argptr);
 }
 #endif
@@ -63,7 +74,18 @@ std::string vformat(const char *fmt, va_list argPtr) {
     const int bufSize = 161;
 	char stackBuffer[bufSize];
 
+#if defined(__linux__)
+    // On Linux va_list may be an array type, so the sizing call below
+    // would consume argPtr and leave the formatting call reading past
+    // the arguments. Size with a copy; format with the original.
+    // Other platforms keep the historical single-list path unchanged.
+    va_list sizeArgPtr;
+    va_copy(sizeArgPtr, argPtr);
+    int actualSize = _vscprintf(fmt, sizeArgPtr) + 1;
+    va_end(sizeArgPtr);
+#else
     int actualSize = _vscprintf(fmt, argPtr) + 1;
+#endif
 
     if (actualSize > bufSize) {
 
