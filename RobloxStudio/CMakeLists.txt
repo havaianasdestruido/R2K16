@@ -32,6 +32,13 @@
 #     the target builds. The Qt 4 path stays selectable until the
 #     Qt 6 target builds; flipping the default and deleting the
 #     Qt 4 path is step 8 of the plan, in its own commit.
+#   - Ribbon backend (Phase 70 step 6, decision 2027-01-01 in
+#     docs/linux-ribbon.md): RBX_STUDIO_RIBBON=native (default,
+#     plain Qt toolbars, QTitanRibbon sources excluded and nothing
+#     Qtitan linked) or =qtitan (opt-in, the existing QTitanRibbon
+#     main window linked against a builder-supplied archive).
+#     Windows/macOS never see this file and keep the QTitanRibbon
+#     main window from their IDE projects, unchanged.
 #
 # Wiring: the root CMakeLists.txt declares RBX_BUILD_STUDIO (OFF by
 # default) and, when it is ON, add_subdirectory()s this directory
@@ -64,8 +71,55 @@ endif()
 option(RBX_BUILD_STUDIO
   "Build the Roblox Studio executable (Linux, system Qt; see docs/linux-studio.md)"
   OFF)
+
+# Ribbon backend (docs/linux-ribbon.md): native Qt toolbars by
+# default, QTitanRibbon only for whoever opts in and supplies the
+# archive (the repo has its headers and the Windows/macOS
+# binaries, but no Linux build). Declared and validated before the
+# OFF return below so a typo fails at configure time with the
+# accepted values named, instead of surfacing later as a silently
+# wrong source set; with the default value and RBX_BUILD_STUDIO=OFF
+# the configure is unchanged. Non-Linux returned above, so
+# Windows/macOS never see this variable.
+set(RBX_STUDIO_RIBBON "native" CACHE STRING
+  "Linux Studio ribbon backend: native (default, Qt toolbars) or qtitan (opt-in, QTitanRibbon)")
+set_property(CACHE RBX_STUDIO_RIBBON PROPERTY STRINGS native qtitan)
+if(NOT RBX_STUDIO_RIBBON STREQUAL "native" AND
+   NOT RBX_STUDIO_RIBBON STREQUAL "qtitan")
+  message(FATAL_ERROR
+    "RBX_STUDIO_RIBBON=${RBX_STUDIO_RIBBON} is not supported: "
+    "use native (plain Qt toolbars, the default, no QTitanRibbon "
+    "dependency) or qtitan (the QTitanRibbon main window, linked "
+    "against the archive named by "
+    "RBX_STUDIO_QTITANRIBBON_LIBRARY). See docs/linux-ribbon.md.")
+endif()
+
 if(NOT RBX_BUILD_STUDIO)
   return()
+endif()
+
+# The qtitan backend links an archive this repo does not ship for
+# Linux, so its path is an explicit cache variable, checked here
+# -- before Qt is even searched -- so opting in without the
+# library fails fast with the variable named instead of producing
+# a configure that pretends the ribbon will link. In native mode
+# the variable is declared only so a stale value can be warned
+# about and ignored at the link step below.
+set(RBX_STUDIO_QTITANRIBBON_LIBRARY "" CACHE FILEPATH
+  "Path to a locally built QTitanRibbon archive for Linux Studio (RBX_STUDIO_RIBBON=qtitan only)")
+if(RBX_STUDIO_RIBBON STREQUAL "qtitan" AND
+   NOT EXISTS "${RBX_STUDIO_QTITANRIBBON_LIBRARY}")
+  message(FATAL_ERROR
+    "RBX_STUDIO_RIBBON=qtitan needs a QTitanRibbon archive built "
+    "for Linux against the same Qt as this Studio target, and "
+    "RBX_STUDIO_QTITANRIBBON_LIBRARY is "
+    "'${RBX_STUDIO_QTITANRIBBON_LIBRARY}', which does not name an "
+    "existing file. The repo ships QTitanRibbon headers and the "
+    "Windows/macOS binaries only; there is no Linux archive to "
+    "fall back to. Point -DRBX_STUDIO_QTITANRIBBON_LIBRARY at "
+    "your build, or configure with -DRBX_STUDIO_RIBBON=native "
+    "(the default) for plain Qt toolbars. See "
+    "docs/linux-ribbon.md.")
 endif()
 
 # Which system Qt the Linux Studio target builds against. Default 4
@@ -105,10 +159,12 @@ if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
       "-DRBX_BUILD_STUDIO=OFF.")
   endif()
   message(WARNING
-    "RobloxStudio: Qt 6 configure (Phase 70 step 1). The web-view "
-    "sources (step 5) and ribbon sources (step 6) are still in the "
-    "source set and do not compile against Qt 6 yet; a successful "
-    "configure here is not a building Studio. See "
+    "RobloxStudio: Qt 6 configure (Phase 70 step 1) with the "
+    "${RBX_STUDIO_RIBBON} ribbon backend (docs/linux-ribbon.md). "
+    "The web-view sources (step 5) are still in the source set "
+    "and do not compile against Qt 6 yet, and the native toolbar "
+    "that replaces the excluded ribbon sources is follow-up work; "
+    "a successful configure here is not a building Studio. See "
     "docs/linux-qt6-plan.md.")
   set(RBX_STUDIO_QT_LIBRARIES
     Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Xml
@@ -245,7 +301,8 @@ set(RBX_STUDIO_SOURCES
   UserInputUtil.cpp
   WebDialog.cpp
   RobloxPluginHost.cpp
-  UpdateUIManager.cpp)
+  UpdateUIManager.cpp
+  StudioRibbon.h)
 
 # Headers the .vcxproj runs moc on (its Moc item list).
 set(RBX_STUDIO_MOC_HEADERS
@@ -329,8 +386,29 @@ set(RBX_STUDIO_UI_FORMS
   ManageEmulationDevDialog.ui
   PairRbxDevDialog.ui
   RBXMainWindow.ui
-  Roblox Studio 2013 dialog.ui
+  "Roblox Studio 2013 dialog.ui"
   TeamCreate.ui)
+
+# Ribbon backend source set (docs/linux-ribbon.md). The two
+# QTitanRibbon translation units are RobloxRibbonMainWindow.cpp
+# (the ribbon main window; its header includes <QtitanRibbon.h>
+# unconditionally) and GalleryItemColor.cpp (ribbon gallery
+# items; its header includes <QtnRibbonGallery.h>). Native mode
+# excludes both, plus the moc entry for the ribbon header, so no
+# Qtitan header is needed and no Qtitan symbol can enter the
+# link; the native toolbar that replaces them is follow-up work,
+# and until it lands (with the ribbon-type references in the
+# other Studio files fenced) the native target is not expected to
+# compile or link -- configure success is not a building Studio.
+# Qtitan mode keeps the full set exactly as the IDE projects
+# build it.
+if(RBX_STUDIO_RIBBON STREQUAL "native")
+  list(REMOVE_ITEM RBX_STUDIO_SOURCES
+    RobloxRibbonMainWindow.cpp
+    GalleryItemColor.cpp)
+  list(REMOVE_ITEM RBX_STUDIO_MOC_HEADERS
+    RobloxRibbonMainWindow.h)
+endif()
 
 if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
   # AUTOMOC/AUTOUIC/AUTORCC (target properties below) generate into
@@ -370,6 +448,17 @@ target_compile_definitions(RobloxStudio PRIVATE
   QT_THREAD_SUPPORT
   MACONLY_ADVANCED_DOCK_WIDGETS
   BOOST_THREAD_PROVIDES_FUTURE_CONTINUATION)
+# Which ribbon backend this target was configured with, for
+# StudioRibbon.h and the guards around ribbon-type references.
+# Exactly one of the two is defined; code asks StudioRibbon.h
+# instead of open-coding these spellings.
+if(RBX_STUDIO_RIBBON STREQUAL "qtitan")
+  target_compile_definitions(RobloxStudio PRIVATE
+    RBX_STUDIO_RIBBON_QTITAN)
+else()
+  target_compile_definitions(RobloxStudio PRIVATE
+    RBX_STUDIO_RIBBON_NATIVE)
+endif()
 if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
   # AUTOMOC passes this target's compile definitions to moc, and
   # moc predefines no platform macro of its own (verified with the
@@ -408,9 +497,16 @@ target_include_directories(RobloxStudio PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../Rendering/GfxBase/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../Rendering/GfxRender
   ${CMAKE_CURRENT_SOURCE_DIR}/../ClientShared
-  ${CMAKE_CURRENT_SOURCE_DIR}/../QTitanRibbon/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../CSG
   ${CMAKE_CURRENT_SOURCE_DIR}/../Rendering/GfxCore/include)
+# QTitanRibbon headers only for the opt-in backend: in native
+# mode the include path must not offer them, so an accidental
+# Qtitan include fails at compile time instead of silently
+# re-coupling the native build to the ribbon library.
+if(RBX_STUDIO_RIBBON STREQUAL "qtitan")
+  target_include_directories(RobloxStudio PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../QTitanRibbon/include)
+endif()
 
 if(TARGET roblox)
   target_link_libraries(RobloxStudio PRIVATE roblox ${RBX_STUDIO_QT_LIBRARIES})
@@ -426,20 +522,27 @@ else()
   target_link_libraries(RobloxStudio PRIVATE ${RBX_STUDIO_QT_LIBRARIES})
 endif()
 
-# QTitanRibbon (qtnribbon3.lib on Windows, libqtnribbon.dylib on
-# macOS) has no Linux build in the repo; replacing or removing it is
-# Phase 70 step 6 (docs/linux-qt6-plan.md). Link it only when the builder
-# points at a locally built archive, and warn otherwise -- the
-# ribbon symbols will be unresolved, which must not look like a
-# successful Studio link.
-set(RBX_STUDIO_QTITANRIBBON_LIBRARY "" CACHE FILEPATH
-  "Path to a locally built QTitanRibbon archive for Linux Studio")
-if(RBX_STUDIO_QTITANRIBBON_LIBRARY)
+# QTitanRibbon link (docs/linux-ribbon.md): only the opt-in
+# qtitan backend links the builder-supplied archive (its
+# existence was checked before Qt was searched, above). The
+# native default links nothing Qtitan; a library path left over
+# from a qtitan configure of the same build directory is warned
+# about and ignored rather than silently linked.
+if(RBX_STUDIO_RIBBON STREQUAL "qtitan")
   target_link_libraries(RobloxStudio PRIVATE
     ${RBX_STUDIO_QTITANRIBBON_LIBRARY})
+  message(STATUS
+    "RobloxStudio: qtitan ribbon backend, linking "
+    "${RBX_STUDIO_QTITANRIBBON_LIBRARY}")
 else()
-  message(WARNING
-    "RobloxStudio: RBX_STUDIO_QTITANRIBBON_LIBRARY is unset and "
-    "QTitanRibbon has no Linux build in the repo; ribbon symbols "
-    "will not resolve. See docs/linux-studio.md (Phase 70).")
+  if(RBX_STUDIO_QTITANRIBBON_LIBRARY)
+    message(WARNING
+      "RobloxStudio: RBX_STUDIO_RIBBON=native, so "
+      "RBX_STUDIO_QTITANRIBBON_LIBRARY="
+      "${RBX_STUDIO_QTITANRIBBON_LIBRARY} is ignored; the native "
+      "backend links no QTitanRibbon. See docs/linux-ribbon.md.")
+  endif()
+  message(STATUS
+    "RobloxStudio: native ribbon backend (Qt toolbars, "
+    "QTitanRibbon excluded)")
 endif()
