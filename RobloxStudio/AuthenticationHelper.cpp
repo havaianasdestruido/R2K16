@@ -432,8 +432,23 @@ void AuthenticationHelper::authenticateUserAsync(const QString& url, const QStri
 		QString secCookie = RobloxNetworkAccessManager::Instance().cookieJar()->getCookieValue(RobloxSettings::getBaseURL(), ".ROBLOSECURITY");
 		if (secCookie.isEmpty())
 		{
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+			// No ticket and no saved session cookie: there is nobody
+			// to authenticate. Say so locally and immediately --
+			// the honest unauthenticated state Studio offline edits
+			// in -- instead of discovering it through a
+			// GetCurrentUser request that can only time out or
+			// return 0 (docs/linux-studio-offline.md item 4). No
+			// fake user is fabricated; publish/upload paths keep
+			// failing through the normal auth checks. With a cookie
+			// present the existing flow below is unchanged.
+			m_bHttpSessionAuthenticationState = false;
+			Q_EMIT authenticationChanged(false);
+			Q_EMIT authenticationDone(false);
+#else
 			m_QtWebkitAuthenticationFuture = QtConcurrent::run(this, &AuthenticationHelper::authenticateQtWebkitSession);
 			m_QtWebkitAuthenticationFutureWatcher.setFuture(m_QtWebkitAuthenticationFuture);
+#endif
 		}
 		else
 		{
