@@ -8,8 +8,12 @@
 
 // Qt Headers
 #include <QGridLayout>
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include <QWebElement>
 #include <QWebFrame>
+#else
+#include <QLabel>
+#endif
 
 // Roblox Headers
 #include "v8datamodel/DataModel.h"
@@ -31,7 +35,11 @@ FASTFLAG(StudioEnableWebKitPlugins);
 
 RobloxToolBox::RobloxToolBox()
 : m_pWorkspace()
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 , m_pWebView(NULL)
+#else
+, m_pLinuxLabel(NULL)
+#endif
 , reloadView(false)
 {
 	QGridLayout *layout = new QGridLayout(this);
@@ -41,7 +49,11 @@ RobloxToolBox::RobloxToolBox()
     setMaximumWidth(250);
 
 	setupWebView(this);
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	layout->addWidget(m_pWebView, 0, 0);
+#else
+	layout->addWidget(m_pLinuxLabel, 0, 0);
+#endif
 	setLayout(dynamic_cast<QLayout*>(layout));
 
     setMaximumWidth(QWIDGETSIZE_MAX);
@@ -52,6 +64,16 @@ RobloxToolBox::RobloxToolBox()
 
 void RobloxToolBox::setupWebView(QWidget *wrapperWidget)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	(void)wrapperWidget;
+	m_pLinuxLabel = new QLabel(
+		tr("The toolbox is unavailable on Linux: it read its items "
+		   "from an embedded web page, and Studio has no embedded "
+		   "web view on Linux."), this);
+	m_pLinuxLabel->setWordWrap(true);
+	m_urlString = QString("%1/IDE/ClientToolbox.aspx").arg(RobloxSettings::getBaseURL());
+	connect(&AuthenticationHelper::Instance(), SIGNAL(authenticationChanged(bool)), this, SLOT(onAuthenticationChanged(bool)));
+#else
 	m_pWebView = new RobloxBrowser(wrapperWidget);
 	m_pWebPage = new RobloxWebPage(wrapperWidget);
 	
@@ -86,6 +108,7 @@ void RobloxToolBox::setupWebView(QWidget *wrapperWidget)
 	m_urlString = QString("%1/IDE/ClientToolbox.aspx").arg(RobloxSettings::getBaseURL());
 
 	connect(&AuthenticationHelper::Instance(), SIGNAL(authenticationChanged(bool)), this, SLOT(onAuthenticationChanged(bool)));
+#endif // Linux / embedded web view
 }
 
 
@@ -115,14 +138,18 @@ void RobloxToolBox::setDataModel(boost::shared_ptr<RBX::DataModel> pDataModel)
 
 	setEnabled(true);
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
     if (firstTime)
-	{
+    {
         m_pWebView->load(m_urlString);
-	}
+    }
 	else if (reloadView)
 	{
 		m_pWebPage->triggerAction(QWebPage::Reload);
 	}
+#else
+	(void)firstTime;
+#endif
 	reloadView = false;
     
 	update();
@@ -130,14 +157,18 @@ void RobloxToolBox::setDataModel(boost::shared_ptr<RBX::DataModel> pDataModel)
 
 void RobloxToolBox::initJavascript()
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	if(m_pWorkspace && m_pWebView->page() && m_pWebView->page()->mainFrame())
 	{
 		m_pWebView->page()->mainFrame()->addToJavaScriptWindowObject("external", m_pWorkspace.get() );
 	}
+#endif
+	// Linux: no JS window-object bridge without an embedded view.
 }
 
 QString RobloxToolBox::getTitleFromUrl(const QString &urlString)
-{	
+{
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	if(m_pWebView && m_pWebView->page() && m_pWebView->page()->mainFrame())
 	{
 		int pos = urlString.indexOf("id=");
@@ -156,14 +187,20 @@ QString RobloxToolBox::getTitleFromUrl(const QString &urlString)
 		}
 	}
 	
+#endif
+	// Linux: the title came from scraping the toolbox DOM, which
+	// does not exist here, so there is honestly no title to give.
+	(void)urlString;
 	return QString("");
 }
 
 void RobloxToolBox::onAuthenticationChanged(bool)
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	if (m_pDataModel)
 		m_pWebPage->triggerAction(QWebPage::Reload);
 	else
+#endif
 		reloadView = true;
 }
 
@@ -171,5 +208,10 @@ void RobloxToolBox::loadUrl(const QString url)
 {
 	setEnabled(true);
 	m_urlString = url;
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	m_pWebView->load(url);
+#endif
+	// Linux: recorded only; the toolbox page is not opened in the
+	// system browser because Studio inserted items by reading
+	// that page's DOM, which a system browser cannot return.
 }

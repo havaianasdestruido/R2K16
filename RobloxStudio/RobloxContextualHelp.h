@@ -5,10 +5,25 @@
 
 #pragma once
 
+// Linux has no embedded web view (docs/linux-webview.md): the
+// QtWebKit browser/page types only exist off Linux, fenced the
+// same way RobloxBrowser.h fences itself (both macros, so moc
+// sees the same fence as the compiler). On Linux this pane is a
+// declared absence plus a button that opens the current help
+// topic in the system browser through LinuxOpenUrl.
+#include <QtGlobal>
+
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include "RobloxBrowser.h"
 #include "RobloxWebPage.h"
+#endif
 
+#include <QString>
 #include <QWidget>
+
+class QLabel;
+class QPushButton;
+class QUrl;
 
 class RobloxContextualHelpService : public QObject
 {
@@ -30,6 +45,7 @@ private:
 
 class RobloxContextualHelp;
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 class RobloxHelpWebView : public RobloxBrowser
 {
     Q_OBJECT
@@ -45,6 +61,7 @@ private Q_SLOTS:
 private:
     RobloxContextualHelp*    m_contextualHelpWidget;
 };
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 
 class RobloxContextualHelp : public QWidget
 {
@@ -61,12 +78,20 @@ public Q_SLOTS:
     
 private Q_SLOTS:
 	void linkClicked(const QUrl& url);
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	void openHelpInSystemBrowser();
+#endif
     
 private:
     void setupWebView();
    
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
     RobloxHelpWebView*      m_pWebView;
     RobloxWebPage*          m_pWebPage;
+#else
+    QLabel*                 m_pLinuxLabel;
+    QPushButton*            m_pOpenHelpButton;
+#endif
     QString                 m_urlString;
     bool                    m_urlDirty;
 };

@@ -11,9 +11,18 @@
 #include <QString>
 #include <QPainter>
 #include <QTimer>
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include <QWebElement>
 #include <QWebFrame>
 #include <QWebPage>
+#else
+#include <QDebug>
+#include <QLabel>
+#include <QPushButton>
+#include <QUrl>
+#include <string>
+#include "LinuxOpenUrl.h"
+#endif
 
 #include "util/standardout.h"
 
@@ -49,15 +58,26 @@ void RobloxContextualHelpService::onHelpTopicChanged(const QString& helpTopic)
 }
 
 RobloxContextualHelp::RobloxContextualHelp()
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
     : m_pWebView(NULL)
     , m_urlDirty(false)
+#else
+    : m_pLinuxLabel(NULL)
+    , m_pOpenHelpButton(NULL)
+    , m_urlDirty(false)
+#endif
 {
 	QGridLayout *layout = new QGridLayout(this);
 	layout->setContentsMargins(0, 0, 0, 0);
 	layout->setSpacing(0);
-	
+
 	setupWebView();
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	layout->addWidget(m_pWebView, 0, 0);
+#else
+	layout->addWidget(m_pLinuxLabel, 0, 0);
+	layout->addWidget(m_pOpenHelpButton, 1, 0);
+#endif
 	setLayout(dynamic_cast<QLayout*>(layout));
     
     connect(&RobloxContextualHelpService::singleton(), SIGNAL(helpTopicChanged(const QString&)), this, SLOT(onHelpTopicChanged(const QString&)));
@@ -65,6 +85,21 @@ RobloxContextualHelp::RobloxContextualHelp()
 
 void RobloxContextualHelp::setupWebView()
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// No embedded help pane on Linux (docs/linux-webview.md). The
+	// topic URL is still tracked below, and the button opens it
+	// in the system browser; nothing pretends the page rendered
+	// in-process or that its DOM was restyled.
+	m_pLinuxLabel = new QLabel(
+		tr("Contextual help opens in your system browser on Linux."), this);
+	m_pLinuxLabel->setWordWrap(true);
+	m_pOpenHelpButton = new QPushButton(tr("Open help in system browser"), this);
+	connect(m_pOpenHelpButton, SIGNAL(clicked()), this, SLOT(openHelpInSystemBrowser()));
+	m_urlString = QString("http://wiki.roblox.com/index.php/Studio");
+	m_urlDirty = false;
+	setEnabled(true);
+	update();
+#else
 	m_pWebView = new RobloxHelpWebView(this);
 	m_pWebPage = new RobloxWebPage(this);
 	
@@ -109,21 +144,48 @@ void RobloxContextualHelp::setupWebView()
 	}
     
     m_urlDirty = true;
-    
+
     setEnabled(true);
 	update();
+#endif // Linux / embedded web view
 }
+
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+void RobloxContextualHelp::openHelpInSystemBrowser()
+{
+#ifdef RBX_LINUX
+	std::string openError;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(
+			m_urlString.toStdString(), &openError)
+			!= RBX::LinuxOpenUrl::Opened)
+		qWarning() << QString::fromStdString(openError);
+#else
+	qWarning() << "Contextual help: no system-browser layer in this build.";
+#endif
+}
+#endif
 
 void RobloxContextualHelp::linkClicked(const QUrl& url)
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	QUrl studioModeUrl = url;
 	studioModeUrl.addQueryItem("studiomode", "true");
 	m_pWebView->load(studioModeUrl);
+#else
+	// No embedded view to navigate; a clicked help link is a
+	// page for a human to read, so it goes to the system browser.
+	m_urlString = url.toString();
+	openHelpInSystemBrowser();
+#endif
 }
 
 void RobloxContextualHelp::onAuthenticationChanged(bool)
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	m_pWebPage->triggerAction(QWebPage::Reload);
+#endif
+	// Linux: no WebKit page to reload and no WebKit user to sync
+	// (docs/linux-webview.md); HTTP-layer auth stands on its own.
 }
 
 void RobloxContextualHelp::onHelpTopicChanged(const QString& helpTopic)
@@ -143,7 +205,9 @@ void RobloxContextualHelp::onHelpTopicChanged(const QString& helpTopic)
 	// instead directly load URL
 	if (prevURLString.mid(0, prevURLString.indexOf('#')) != m_urlString.mid(0, m_urlString.indexOf('#')))
 	{
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 		m_pWebView->resetLoadingTimer();
+#endif
 		m_urlDirty = true;
 	}
 	else
@@ -159,11 +223,17 @@ void RobloxContextualHelp::updateURL()
 {
     if (m_urlDirty)
     {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
         m_pWebView->load(m_urlString);
+#endif
+	// Linux: the new topic is only recorded here. Opening the
+	// system browser on every selection-driven topic change
+	// would steal focus; the pane button opens it on demand.
         m_urlDirty = false;
     }
 }
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 RobloxHelpWebView::RobloxHelpWebView(RobloxContextualHelp* widget)
 : RobloxBrowser(widget)
 , m_contextualHelpWidget(widget)
@@ -186,5 +256,4 @@ void RobloxHelpWebView::paintEvent(QPaintEvent* event)
     
     RobloxBrowser::paintEvent(event);
 }
-
-
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)

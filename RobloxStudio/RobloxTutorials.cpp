@@ -13,20 +13,26 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include <QWebPage>
+#include <QWebSettings>
+#include <QWebFrame>
+#else
+#include <QLabel>
+#endif
 #include <QPushButton>
 #include <QKeySequence>
 #include <QSize>
-#include <QWebSettings>
-#include <QWebFrame>
 
 // Roblox Headers
 #include "v8datamodel/FastLogSettings.h"
 
 // Roblox Studio Headers
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include "RobloxBrowser.h"
-#include "RobloxMainWindow.h"
 #include "RobloxWebPage.h"
+#endif
+#include "RobloxMainWindow.h"
 #include "QtUtilities.h"
 #include "UpdateUIManager.h"
 #include "QDesktopServices.h"
@@ -47,9 +53,14 @@ FASTSTRINGVARIABLE(StudioTutorialsUrl, "http://wiki.roblox.com/index.php?title=S
 FASTSTRINGVARIABLE(StudioTutorialsTOCUrl, "http://wiki.roblox.com/index.php?title=Studio_Tutorials_Landing&studiomode=true");
 
 RobloxTutorials::RobloxTutorials()
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 : m_pWebView(NULL)
-, m_pWrapperWidget(NULL)
 , m_pWebContentsView(NULL)
+#else
+: m_pLinuxLabel(NULL)
+, m_pOpenTutorialsButton(NULL)
+#endif
+, m_pWrapperWidget(NULL)
 , m_firstPaint(true)
 , m_firstClick(true)
 {
@@ -61,8 +72,13 @@ RobloxTutorials::RobloxTutorials()
 	setupWebView(m_pWrapperWidget);
 
 	QVBoxLayout* layout = new QVBoxLayout(m_pWrapperWidget);
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	layout->addWidget(m_pWebContentsView);
 	layout->addWidget(m_pWebView);
+#else
+	layout->addWidget(m_pLinuxLabel);
+	layout->addWidget(m_pOpenTutorialsButton);
+#endif
 	layout->setContentsMargins(0, 0, 0, 0);
 	layout->setMargin(0);
 	layout->setSpacing(0);
@@ -71,15 +87,37 @@ RobloxTutorials::RobloxTutorials()
 
 void RobloxTutorials::handleHomeClicked()
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	m_pWebView->load(QUrl(FString::StudioTutorialsUrl.c_str()));
+#else
+	openTutorialsInSystemBrowser();
+#endif
 }
+
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+void RobloxTutorials::openTutorialsInSystemBrowser()
+{
+#ifdef RBX_LINUX
+	std::string openError;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(
+			FString::StudioTutorialsUrl, &openError)
+			!= RBX::LinuxOpenUrl::Opened)
+		qWarning() << QString::fromStdString(openError);
+#else
+	qWarning() << "Tutorials: no system-browser layer in this build.";
+#endif
+}
+#endif
 
 void RobloxTutorials::updateButtons()
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	m_pStopButton->setEnabled(m_pWebView->pageAction(QWebPage::Stop)->isEnabled());
 	m_pReloadButton->setEnabled(m_pWebView->pageAction(QWebPage::Reload)->isEnabled());
 	m_pBackButton->setEnabled(m_pWebView->pageAction(QWebPage::Back)->isEnabled());
 	m_pForwardButton->setEnabled(m_pWebView->pageAction(QWebPage::Forward)->isEnabled());
+#endif
+	// Linux: no embedded navigation, so no nav buttons to update.
 }
 
 void RobloxTutorials::resizeWidget()
@@ -106,6 +144,20 @@ void RobloxTutorials::urlChanged(const QUrl& url)
 
 void RobloxTutorials::linkClicked(const QUrl& url)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// No embedded frames to navigate; tutorial links are pages
+	// for a human to read, so they open in the system browser.
+#ifdef RBX_LINUX
+	std::string openError;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(
+			url.toString().toStdString(), &openError)
+			!= RBX::LinuxOpenUrl::Opened)
+		qWarning() << QString::fromStdString(openError);
+#else
+	(void)url;
+	qWarning() << "Tutorials: no system-browser layer in this build.";
+#endif
+#else
 	if (m_firstClick) 
 	{
 		m_firstClick = false;
@@ -147,10 +199,20 @@ void RobloxTutorials::linkClicked(const QUrl& url)
 			studioModeUrl.addQueryItem("studiomode", "true");
 		m_pWebView->load(studioModeUrl);
 	}
+#endif // Linux / embedded web view
 }
 
 void RobloxTutorials::setupWebView(QWidget *wrapperWidget)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	m_pLinuxLabel = new QLabel(
+		tr("Tutorials open in your system browser on Linux."), wrapperWidget);
+	m_pLinuxLabel->setWordWrap(true);
+	m_pOpenTutorialsButton = new QPushButton(
+		tr("Open tutorials in system browser"), wrapperWidget);
+	connect(m_pOpenTutorialsButton, SIGNAL(clicked()),
+		this, SLOT(openTutorialsInSystemBrowser()));
+#else
 	m_pWebView = new RobloxBrowser(wrapperWidget);
 	m_pWebView->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
 	m_pWebView->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
@@ -189,3 +251,4 @@ void RobloxTutorials::setupWebView(QWidget *wrapperWidget)
 	globalSetting->setAttribute(QWebSettings::PluginsEnabled, true);
 #endif
 }
+#endif // Linux / embedded web view
