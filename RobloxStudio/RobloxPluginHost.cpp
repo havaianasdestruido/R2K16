@@ -12,6 +12,9 @@
 // and keep the runtime isRibbonStyle() choice exactly as before.
 // Note isRibbonStyle() stays true for the native ribbon layout
 // (RobloxMainWindow.h), so it must never gate Qtitan types here.
+// Wave 13: the native backend adopts the Terrain/Transform
+// groups from the NativeToolBar page toolbars instead of
+// declaring adoption unavailable (docs/linux-plugin-host.md).
 
 #include "stdafx.h"
 #include "RobloxPluginHost.h"
@@ -54,6 +57,9 @@
 
 #include "Util/RobloxGoogleAnalytics.h"
 #include "PluginAction.h"
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+#include "NativeToolBar.h"
+#endif
 
 #include "CSGOperations.h"
 #include "v8datamodel/PartOperation.h"
@@ -75,9 +81,7 @@ FASTFLAGVARIABLE(StudioDisableToolbarUpdateOnButtonActive, false)
 static const QString PluginToolbarName = "Plugins";
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString TerrainToolbarName = "Terrain";
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString TransformToolbarName = "Transform";
-#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString SmoothTerrainToolbarName = "Smooth Terrain";
 
 int RobloxPluginHost::m_NextID = 1;
@@ -122,7 +126,6 @@ void RobloxPluginHost::setNotifier(RBX::IHostNotifier *notifier)
 
 void* RobloxPluginHost::createToolbar(const std::string& name)
 {
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
 	if (mainWindow.isRibbonStyle())
@@ -135,7 +138,6 @@ void* RobloxPluginHost::createToolbar(const std::string& name)
 		else if (name == TransformToolbarName.toStdString() && m_TransformToolbarID)
 			return (void*)m_TransformToolbarID;
 	}
-#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
     int toolbarID = m_NextID++;
 
@@ -157,17 +159,19 @@ void* RobloxPluginHost::createButton(
 {
     int toolbarID = (int)tbId;
 
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
+	// Adopted Terrain/Transform buttons de-duplicate by text in
+	// both backends; the ids are only nonzero when adoption
+	// succeeded in init(), so a failed adoption cannot alias a
+	// fresh toolbar id here.
 	if (mainWindow.isRibbonStyle() && m_TextActionMap.contains(text.c_str()))
 	{
-		if (toolbarID == m_TerrainToolbarID)
-			return (void*)m_TextActionMap[text.c_str()];
-		else if(toolbarID == m_TransformToolbarID)
-			return (void*)m_TextActionMap[text.c_str()];
+		if (m_TerrainToolbarID && toolbarID == m_TerrainToolbarID)
+			return (void*)m_TextActionMap.value(text.c_str());
+		else if(m_TransformToolbarID && toolbarID == m_TransformToolbarID)
+			return (void*)m_TextActionMap.value(text.c_str());
 	}
-#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
     int actionID = m_NextID++;
 
@@ -340,6 +344,25 @@ void RobloxPluginHost::disableToolbars(const std::vector<void*>& toolbars, bool 
 void RobloxPluginHost::onShowToolbar(int toolbarID, bool show)
 {
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
+    if ( m_NativeAdoptedToolBarMap.contains(toolbarID) )
+    {
+        // Adopted group: visibility is the group's PluginActions'
+        // (adopted plus plugin-added on that page), not the page
+        // toolbar's -- NativeToolBar owns which page is current,
+        // and hiding the Terrain page would desync its selector.
+        QToolBar* page = m_NativeAdoptedToolBarMap.value(toolbarID);
+        if ( !page )
+            return;
+        QList<QAction*> actions = page->actions();
+        for (QList<QAction*>::iterator iter = actions.begin(); iter != actions.end(); iter++)
+        {
+            if ( !dynamic_cast<PluginAction*>(*iter) )
+                continue;
+            (*iter)->setVisible(show);
+            (*iter)->setProperty(kIsVisible, show);
+        }
+        return;
+    }
     if ( !m_ToolBarMap.contains(toolbarID) )
 #else
     if ( !m_ToolBarMap.contains(toolbarID) && !m_RibbonGroupMap.contains(toolbarID) )
@@ -408,6 +431,20 @@ void RobloxPluginHost::onShowToolbars(QVariant toolbarsVariant, bool show)
 void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
 {
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
+    if ( m_NativeAdoptedToolBarMap.contains(toolbarID) )
+    {
+        // Adopted group: enable/disable the group's PluginActions
+        // only; the rest of the page (Model tools around
+        // Transform) is not the plugin's to disable.
+        QToolBar* page = m_NativeAdoptedToolBarMap.value(toolbarID);
+        if ( !page )
+            return;
+        QList<QAction*> actions = page->actions();
+        for (QList<QAction*>::iterator iter = actions.begin(); iter != actions.end(); iter++)
+            if ( dynamic_cast<PluginAction*>(*iter) )
+                (*iter)->setEnabled(enable);
+        return;
+    }
     if ( !m_ToolBarMap.contains(toolbarID) )
 #else
     if ( !m_ToolBarMap.contains(toolbarID) && !m_RibbonGroupMap.contains(toolbarID) )
@@ -451,7 +488,13 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
     for ( size_t i = 0 ; i < toolbars.size() ; ++i ) 
     {
         int toolbarID = (int)toolbars[i];
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+        if ( m_NativeAdoptedToolBarMap.contains(toolbarID) )
+        {
+            handleNativeAdoptedToolbarDeletion(toolbarID);
+            continue;
+        }
+#else
         if ( mainWindow.isRibbonStyle() && toolbarID == m_TerrainToolbarID )
 		{
 			handleTerrainRibbonGroupDeletion();
@@ -650,7 +693,7 @@ void RobloxPluginHost::onUIAction(QString uiActionName)
 void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QString tooltip,QString iconName)
 {
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
-     if ( !m_ToolBarMap.contains(toolbarID) )
+     if ( !m_ToolBarMap.contains(toolbarID) && !m_NativeAdoptedToolBarMap.contains(toolbarID) )
 #else
      if ( !m_RibbonGroupMap.contains(toolbarID) && !m_ToolBarMap.contains(toolbarID) )
 #endif
@@ -681,7 +724,17 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 	else
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
+	    // Adopted Terrain/Transform: the new button lands on the
+	    // page toolbar hosting the group (end of the Terrain page,
+	    // end of the Model page for Transform), as it landed in
+	    // the ribbon group. Native groups are a label plus
+	    // separator inside the page toolbar, so there is no group
+	    // widget to append into; page-end is the real equivalent.
 	    QToolBar* pToolbar = m_ToolBarMap.value(toolbarID);
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	    if ( !pToolbar )
+	        pToolbar = m_NativeAdoptedToolBarMap.value(toolbarID);
+#endif
 	    if ( !pToolbar )
 	        return;
         action = new PluginAction(text,pToolbar);
@@ -1263,26 +1316,19 @@ void RobloxPluginHost::init()
 	// All must be done on the main thread
 	// Create our Add-ons and Terrain special pages for Ribbon
 #if defined(RBX_STUDIO_RIBBON_NATIVE)
-	// Native ribbon backend: plugin toolbars are QToolBars on the
-	// main window (onCreateToolbar), so there are no ribbon pages
-	// to adopt here. Declared unavailable in this backend, not
-	// faked: adoption of the ribbon Terrain/Transform groups and
-	// their existing actions (a plugin asking for a "Terrain" or
-	// "Transform" toolbar gets its own real QToolBar and fresh
-	// buttons instead, with no text de-duplication against the
-	// NativeToolBar page actions), and with it the Convert To
-	// Smooth cloud-edit guard in handlePluginAction(), which keys
-	// off the adopted action id. The quick-access config still
-	// round-trips (RobloxQuickAccessConfig stores the collection
-	// native; only the Qtitan bar widget is absent), so mark the
-	// plugin host initialized exactly as the ribbon path does.
+	// Native ribbon backend: adopt the Terrain/Transform groups
+	// from the NativeToolBar page toolbars (initNativeAdoption),
+	// so createToolbar("Terrain"/"Transform"), button text
+	// de-duplication and the Convert To Smooth cloud-edit guard
+	// keep their ribbon meaning. Adoption failure is a named
+	// MESSAGE_ERROR there and the ids stay 0, so createToolbar
+	// falls back to a real QToolBar of the plugin's own -- never
+	// a fake group. The quick-access config round-trips native,
+	// so mark the plugin host initialized as the ribbon path does.
 	if ( UpdateUIManager::Instance().getMainWindow().isRibbonStyle() )
 	{
 		RobloxQuickAccessConfig::singleton().setPluginHostInitialized(true);
-		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO,
-			"Native ribbon: plugin toolbars use QToolBars; ribbon "
-			"Terrain/Transform group adoption is unavailable in "
-			"this backend.");
+		initNativeAdoption();
 	}
 #else
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
@@ -1437,11 +1483,198 @@ void RobloxPluginHost::handleTerrainRibbonGroupDeletion()
 
 	group->setVisible(true);
 }
+#else
+void RobloxPluginHost::initNativeAdoption()
+{
+	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
+	NativeToolBar* nativeToolBar = mainWindow.nativeToolBar();
+
+	if ( !nativeToolBar || !nativeToolBar->isBuilt() )
+	{
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR,
+			"PluginHostNativeAdoptionUnavailable: ribbon layout without a "
+			"built NativeToolBar at plugin host init; Terrain/Transform "
+			"adoption skipped, plugins asking for those toolbars get "
+			"their own QToolBars and the Convert To Smooth cloud-edit "
+			"guard stays off");
+		return;
+	}
+
+	// Page toolbars are named by TabPage (NativeToolBar::parseTabPage);
+	// groups inside a page are a label plus separator, so the page
+	// toolbar is the hosting widget and its PluginActions are the
+	// group. Terrain and Transform adopt independently, and a
+	// second init() only retries whichever is still unadopted.
+	QToolBar* terrainPage = NULL;
+	QToolBar* modelPage = NULL;
+	const QList<QToolBar*> pages = nativeToolBar->pageToolBars();
+	for (int i = 0; i < pages.count(); ++i)
+	{
+		if ( pages[i]->objectName() == TerrainToolbarName )
+			terrainPage = pages[i];
+		else if ( pages[i]->objectName() == "Model" )
+			modelPage = pages[i];
+	}
+
+	if ( !m_TerrainToolbarID && !adoptNativeTerrainToolbar(terrainPage) )
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR,
+			"PluginHostNativeTerrainAdoptionUnavailable: no PluginActions "
+			"on the NativeToolBar 'Terrain' page; a plugin asking for a "
+			"Terrain toolbar gets its own QToolBar and the Convert To "
+			"Smooth cloud-edit guard stays off");
+
+	if ( !m_TransformToolbarID && !adoptNativeTransformToolbar(modelPage) )
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR,
+			"PluginHostNativeTransformAdoptionUnavailable: no 'Transform' "
+			"PluginAction on the NativeToolBar 'Model' page; a plugin "
+			"asking for a Transform toolbar gets its own QToolBar");
+}
+
+bool RobloxPluginHost::adoptNativeTerrainToolbar(QToolBar* terrainPage)
+{
+	if ( !terrainPage )
+		return false;
+
+	// The Terrain page's only group is Terrain (RobloxStudioRibbon.xml)
+	// and every action in it is type="plugin", built by NativeToolBar
+	// through the createPluginAction hook as a PluginAction. Adopt
+	// exactly those -- the group label/separator actions and any
+	// future non-plugin page action are not the plugin's.
+	QList<QAction*> adopted;
+	const QList<QAction*> actions = terrainPage->actions();
+	for (int i = 0; i < actions.count(); ++i)
+		if ( dynamic_cast<PluginAction*>(actions[i]) )
+			adopted.append(actions[i]);
+
+	if ( adopted.isEmpty() )
+		return false;
+
+	m_TerrainToolbarID = m_NextID++;
+	m_NativeAdoptedToolBarMap[m_TerrainToolbarID] = terrainPage;
+
+	for (int i = 0; i < adopted.count(); ++i)
+	{
+		QAction* action = adopted[i];
+		const int actionID = m_NextID++;
+
+		m_ActionMap[actionID] = action;
+		m_TextActionMap[action->text()] = actionID;
+
+		action->setCheckable(true);
+		action->setData(actionID);
+		// actionState() reads this; the group starts visible in
+		// its page, as the ribbon group did.
+		action->setProperty(kIsVisible, true);
+
+		if ( action->text() == "Convert To Smooth" )
+			m_ConvertToSmoothID = actionID;
+
+		connect(action, SIGNAL(triggered()), this, SLOT(handlePluginAction()));
+	}
+
+	RBX::StandardOut::singleton()->printf(RBX::MESSAGE_INFO,
+		"Native ribbon: adopted Terrain group (%i actions) from the "
+		"NativeToolBar Terrain page", (int)adopted.count());
+	return true;
+}
+
+bool RobloxPluginHost::adoptNativeTransformToolbar(QToolBar* modelPage)
+{
+	if ( !modelPage )
+		return false;
+
+	// Ribbon parity: only the Transform action of the Model page
+	// Tools group is adopted, not the whole group.
+	QAction* transformAction = NULL;
+	const QList<QAction*> actions = modelPage->actions();
+	for (int i = 0; i < actions.count(); ++i)
+	{
+		if ( actions[i]->objectName() == TransformToolbarName &&
+		     dynamic_cast<PluginAction*>(actions[i]) )
+		{
+			transformAction = actions[i];
+			break;
+		}
+	}
+
+	if ( !transformAction )
+		return false;
+
+	m_TransformToolbarID = m_NextID++;
+	m_NativeAdoptedToolBarMap[m_TransformToolbarID] = modelPage;
+
+	const int actionID = m_NextID++;
+	m_ActionMap[actionID] = transformAction;
+	m_TextActionMap[transformAction->text()] = actionID;
+
+	transformAction->setCheckable(true);
+	transformAction->setData(actionID);
+	transformAction->setProperty(kIsVisible, true);
+
+	connect(transformAction, SIGNAL(triggered()), this, SLOT(handlePluginAction()));
+
+	RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO,
+		"Native ribbon: adopted Transform action from the "
+		"NativeToolBar Model page");
+	return true;
+}
+
+void RobloxPluginHost::handleNativeAdoptedToolbarDeletion(int toolbarID)
+{
+	QToolBar* page = m_NativeAdoptedToolBarMap.value(toolbarID);
+	if ( !page )
+		return;
+
+	// Mirror handleTerrainRibbonGroupDeletion: plugin-added
+	// buttons (PluginActions whose text was not adopted) leave
+	// the group; adopted actions, their registration and the
+	// page toolbar stay, so a later createToolbar("Terrain")
+	// returns the same adopted id with de-duplication intact.
+	// The ribbon code also unmapped actions parented to the
+	// group, adopted ones included if so parented; native
+	// adopted actions are parented to the main window, and
+	// keeping them registered is the behaviour createButton
+	// de-duplication already promises.
+	const QList<QAction*> actions = page->actions();
+	for (int i = 0; i < actions.count(); ++i)
+	{
+		QAction* action = actions[i];
+		if ( !dynamic_cast<PluginAction*>(action) )
+			continue;
+		if ( m_TextActionMap.contains(action->text()) )
+			continue;
+
+		page->removeAction(action);
+
+		QMap<int,QAction*>::iterator iter = m_ActionMap.begin();
+		while ( iter != m_ActionMap.end() )
+		{
+			if ( iter.value() == action )
+				iter = m_ActionMap.erase(iter);
+			else
+				++iter;
+		}
+
+		action->deleteLater();
+	}
+
+	// The group is visible again for the next plugin, as the
+	// ribbon deletion handler left it.
+	onShowToolbar(toolbarID, true);
+}
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
 QString RobloxPluginHost::getToolbarName(int id) const
 {
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+    // Adopted ids name the group, not the hosting page (the
+    // Transform group lives on the Model page). This is what
+    // onShowToolbars' Smooth Terrain/Terrain exclusion keys on.
+    if ( m_TerrainToolbarID && id == m_TerrainToolbarID )
+        return TerrainToolbarName;
+    if ( m_TransformToolbarID && id == m_TransformToolbarID )
+        return TransformToolbarName;
+#else
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
 	if (mainWindow.isRibbonStyle())

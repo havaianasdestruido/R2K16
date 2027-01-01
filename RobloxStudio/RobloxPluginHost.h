@@ -31,10 +31,16 @@ class QAction;
 // which never define RBX_STUDIO_RIBBON_NATIVE). Plugin toolbars
 // are real QToolBars on the main window in the native build --
 // the same path the classic (non-ribbon) UI style always used --
-// so plugins load and their buttons work; only the ribbon-group
-// hosting (Plugins/Terrain/Transform pages, quick-access proxy
-// insertion) is unavailable there, declared in
-// RobloxPluginHost::init() instead of faked.
+// so plugins load and their buttons work. The Terrain and
+// Transform groups are adopted from the NativeToolBar page
+// toolbars (wave 13): the adopted toolbar id maps to the page
+// QToolBar hosting the group's PluginActions, so createButton
+// de-duplication, the Convert To Smooth cloud-edit guard and
+// show/enable/delete keep their ribbon meaning. Only the
+// Plugins-page group hosting for new plugin toolbars stays a
+// plain QToolBar (there is no Plugins page in the native
+// layout); adoption failure is a named error in init(), never
+// a fake group.
 
 namespace RBX
 {
@@ -142,6 +148,21 @@ private:
 	void removeActionsFromMap(QObject* parent);
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	void handleTerrainRibbonGroupDeletion();
+#else
+	// Native Terrain/Transform adoption (init()): find the
+	// NativeToolBar page toolbars and register their
+	// PluginActions. Each returns false with a named
+	// MESSAGE_ERROR when its page/action is missing; the
+	// toolbar id then stays 0 and createToolbar() falls back
+	// to a real QToolBar of the plugin's own.
+	void initNativeAdoption();
+	bool adoptNativeTerrainToolbar(QToolBar* terrainPage);
+	bool adoptNativeTransformToolbar(QToolBar* modelPage);
+	// deleteToolbars() on an adopted id: strip plugin-added
+	// buttons from the page toolbar, keep the adopted actions
+	// and registration (the page toolbar is NativeToolBar's,
+	// never deleted here).
+	void handleNativeAdoptedToolbarDeletion(int toolbarID);
 #endif
 
     QString getToolbarName(int id) const;
@@ -156,7 +177,15 @@ private:
 
     QMap<int,QToolBar*>             m_ToolBarMap;
     QMap<int,QAction*>              m_ActionMap;
-#if !defined(RBX_STUDIO_RIBBON_NATIVE)
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+    // Adopted Terrain/Transform toolbar id -> NativeToolBar page
+    // toolbar hosting the group (Terrain page / Model page).
+    // The page toolbar is borrowed: show/enable act on the
+    // group's PluginActions, delete strips plugin-added buttons;
+    // the toolbar itself is never shown, hidden or deleted here,
+    // NativeToolBar owns page visibility.
+    QMap<int,QToolBar*>             m_NativeAdoptedToolBarMap;
+#else
     QMap<int,Qtitan::RibbonGroup*>  m_RibbonGroupMap;
 
 	Qtitan::RibbonPage*			    m_PluginsToolbar;
