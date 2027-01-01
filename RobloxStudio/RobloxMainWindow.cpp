@@ -1134,14 +1134,19 @@ void RobloxMainWindow::setupNativeToolBar()
 	// early. The menus are connected to it directly after the
 	// build below, which is the connection the ribbon made.
 
-	// populateMenu is deliberately left unset for now:
-	// StudioDeviceEmulator::addEmulationChildren takes a
-	// RobloxRibbonMainWindow*, which this window is not on the
-	// native backend, and that file is outside this change.
-	// NativeToolBar names the missing emulateDeviceAction
-	// entries in warnings() instead of inventing devices; the
-	// fix is retargeting that one signature to QMainWindow*
-	// (it only calls addAction), recorded for integration.
+	// Device-emulation entries, exactly where the ribbon put
+	// them: parseAndCreateMenu called addEmulationChildren
+	// for emulateDeviceAction before parsing the menu's XML
+	// children, and NativeToolBar calls populateMenu at the
+	// same point. The emulator's native signature takes this
+	// window as QMainWindow* (it only calls addAction on it),
+	// so no ribbon type is needed. Every other MenuButton is
+	// left to its XML children, as on the ribbon.
+	host.populateMenu = [this](QMenu* menu, const QString& objectName)
+	{
+		if (objectName == QStringLiteral("emulateDeviceAction"))
+			StudioDeviceEmulator::Instance().addEmulationChildren(this, menu);
+	};
 
 	host.createPluginAction = [](const QString& text, QObject* parent) -> QAction*
 	{
