@@ -22,15 +22,14 @@
 #     along with adding this target. Distros that dropped Qt 4 get a
 #     configure error naming that decision instead of a half-port.
 #
-# Wiring: the root CMakeLists.txt does not add_subdirectory() this
-# directory yet (root file owned by another front). The follow-up is
-# one guarded line after the roblox target:
-#   if(RBX_LINUX)
-#     add_subdirectory(RobloxStudio)
-#   endif()
-# Until then this file also configures standalone (cmake -S
-# RobloxStudio) for syntax/guard checking, but a real Studio link
-# needs the root build's OBJECT libraries behind the roblox target.
+# Wiring: the root CMakeLists.txt declares RBX_BUILD_STUDIO (OFF by
+# default) and, when it is ON, add_subdirectory()s this directory
+# after the roblox target -- on desktop Linux only; ON anywhere else
+# is a root-level configure error, so the non-Linux return below is
+# only reached by a standalone configure of this directory. This file
+# also configures standalone (cmake -S RobloxStudio) for syntax/guard
+# checking, but a real Studio link needs the root build's OBJECT
+# libraries behind the roblox target.
 # CMAKE_SYSTEM_NAME is empty before project() in a standalone
 # configure of this directory, so only a set, non-Linux system name
 # (root build on Windows/macOS/Android) returns here.
@@ -332,7 +331,7 @@ else()
   message(WARNING
     "RobloxStudio: no roblox target in this configure, so the "
     "executable will not link the engine. Configure from the repo "
-    "root once it add_subdirectory()s RobloxStudio "
+    "root with -DRBX_BUILD_STUDIO=ON instead "
     "(see docs/linux-studio.md).")
   target_link_libraries(RobloxStudio PRIVATE ${QT_LIBRARIES})
 endif()

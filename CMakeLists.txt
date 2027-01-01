@@ -394,3 +394,33 @@ else()
     ${RBX_LINUX_LINK_LIBRARIES})
 endif()
 
+# Roblox Studio executable (Linux only, opt-in; docs/linux-studio.md).
+# Declared here, in the root scope, so the guard below can see it on
+# every platform: RobloxStudio/CMakeLists.txt re-declares the same
+# option for its standalone configure, which is a no-op once the cache
+# entry exists. OFF (the default) adds no target, define or link input
+# anywhere -- the only trace is the cache entry itself -- so existing
+# Windows/macOS/Android/Linux configures are unchanged. ON is a
+# desktop-Linux request: it enters RobloxStudio/ after the roblox
+# target above exists (the Studio target links it), and anywhere else
+# it is a configure error naming the supported path instead of a
+# silent no-op that looks like Studio was enabled. Windows/macOS keep
+# building Studio from RobloxStudio.vcxproj/.xcodeproj; Android has no
+# Studio. The Linux target requires a system Qt 4 and fails in
+# RobloxStudio/CMakeLists.txt when it is absent -- no Qt 5/6 is
+# substituted (Phase 70 decision, docs/linux-studio.md).
+option(RBX_BUILD_STUDIO
+  "Build the Roblox Studio executable (Linux, system Qt 4; see docs/linux-studio.md)"
+  OFF)
+if(RBX_BUILD_STUDIO)
+  if(NOT RBX_LINUX)
+    message(FATAL_ERROR
+      "RBX_BUILD_STUDIO=ON is only supported on desktop Linux "
+      "(CMAKE_SYSTEM_NAME=Linux, RBX_LINUX). Windows and macOS build "
+      "Studio from RobloxStudio/RobloxStudio.vcxproj and "
+      "RobloxStudio/RobloxStudio.xcodeproj, and Android has no Studio "
+      "target. Configure with -DRBX_BUILD_STUDIO=OFF on this platform "
+      "(see docs/linux-studio.md).")
+  endif()
+  add_subdirectory(RobloxStudio)
+endif()
