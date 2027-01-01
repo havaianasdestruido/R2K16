@@ -17,7 +17,9 @@
 #include <mach/mach_time.h>
 #endif
 
-#if defined(__linux__)
+#if !defined(_WIN32)
+// Phase 22: errno/time.h for the nanosleep Interval::sleep below
+// (POSIX-wide, not Linux-only); unistd.h was Android-only before.
 #include <errno.h>
 #include <time.h>
 #include <unistd.h>
@@ -417,8 +419,27 @@ void Time::Interval::sleep()
 	// Translate to milliseconds
 	Sleep((int)(sec * 1e3));
 #else
-	// Translate to microseconds
-	usleep((int)(sec * 1e6));
+	// Phase 22: nanosleep, not usleep. usleep takes an int count of
+	// microseconds, so any interval of about 2147 seconds or more
+	// overflowed the cast, sub-second intervals were truncated to
+	// whole microseconds, a negative interval was undefined, and an
+	// EINTR (e.g. SIGCHLD/SIGWINCH in Studio) cut the sleep short.
+	// NaN and non-positive intervals return immediately; absurdly
+	// large intervals are clamped instead of overflowing time_t.
+	double seconds = sec;
+	if (!(seconds > 0.0))
+		return;
+	if (seconds > 1.0e9)
+		seconds = 1.0e9; // ~31 years; a longer sleep is a bug, not a wait
+	timespec request;
+	request.tv_sec = static_cast<time_t>(seconds);
+	request.tv_nsec = static_cast<long>((seconds - static_cast<double>(request.tv_sec)) * 1.0e9);
+	while (nanosleep(&request, &request) != 0)
+	{
+		if (errno != EINTR)
+			break; // EINVAL cannot happen after the clamps above
+		// EINTR: request now holds the remaining time; resume.
+	}
 #endif
 
 }
