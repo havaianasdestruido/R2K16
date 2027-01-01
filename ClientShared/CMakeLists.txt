@@ -42,7 +42,8 @@ add_custom_target(ClientShared_unbuilt SOURCES ${SOURCES} ${HEADERS})
 # (DataModelSerialize.cpp/RobloxServicesTools.cpp via App,
 # Mobile/CookiesEngine.cpp via Base), so compiling the whole list would
 # duplicate symbols. Linux therefore gets a narrow OBJECT library with
-# only the gamepad source. Other platforms are untouched.
+# only the gamepad source and the Phase 58 client crash-reporting
+# helper below. Other platforms are untouched.
 #
 # CookiesEngine is deliberately NOT in this OBJECT library: Base
 # compiles exactly one implementation into the roblox link --
@@ -57,11 +58,30 @@ add_custom_target(ClientShared_unbuilt SOURCES ${SOURCES} ${HEADERS})
 if(RBX_LINUX)
   # App/include + Base/include: SDLGameController.cpp includes stdafx.h,
   # util/KeyCode.h and v8datamodel/*.h. Same pattern Network uses.
+  # Base/include (via include(App) -> include(Base)) is also what
+  # Linux/ClientCrashReporterLinux.cpp needs for
+  # rbx/Linux/CrashReporterLinux.h, SettingsLinux.h and
+  # XdgPathsLinux.h; those implementations already reach the roblox
+  # link through Base, so no new link input is added here.
   include(App)
   # System SDL2 (cmake/Modules/SDL2.cmake). The root file already
   # includes it before add_subdirectory(ClientShared); repeating it here
   # keeps this directory's requirement explicit.
   include(SDL2)
 
-  add_library(ClientShared OBJECT SDLGameController.cpp SDLGameController.h)
+  # Linux/ClientCrashReporterLinux.cpp is the Phase 58 client entry
+  # helper (consent + local-only install of the Phase 17 reporter;
+  # docs/linux-crash-reporting.md). It rides this OBJECT library into
+  # the roblox shared library so the Phase 50 LinuxClient shell --
+  # which does not exist yet -- links one exported
+  # installClientCrashReporter() call instead of re-implementing the
+  # consent/install logic in its main(). Nothing calls it until that
+  # shell lands; compiling it here is what keeps it from rotting
+  # uncompiled in the meantime. Its entry points carry default
+  # visibility for the same -fvisibility=hidden reason as the
+  # reporter's own (see the header).
+  add_library(ClientShared OBJECT
+    SDLGameController.cpp SDLGameController.h
+    Linux/ClientCrashReporterLinux.cpp
+    Linux/ClientCrashReporterLinux.h)
 endif()

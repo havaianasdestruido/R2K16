@@ -398,7 +398,10 @@ if(ANDROID)
 endif()
 if(RBX_LINUX)
   # ClientShared is an OBJECT library only on Linux (ClientShared/
-  # CMakeLists.txt): just SDLGameController.cpp, the SDL2 gamepad glue.
+  # CMakeLists.txt): SDLGameController.cpp, the SDL2 gamepad glue, and
+  # Linux/ClientCrashReporterLinux.cpp, the Phase 58 client crash
+  # helper (consent + local-only Phase 17 install for the future
+  # Phase 50 shell; its Base dependencies are already in this link).
   # CookiesEngine is not in it: Base compiles the Linux implementation
   # (ClientShared/Linux/CookiesEngine.cpp) on RBX_LINUX instead of the
   # Mobile stub, so exactly one CookiesEngine reaches this link and
