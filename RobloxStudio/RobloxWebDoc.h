@@ -5,6 +5,29 @@
 
 #pragma once
 
+// Phase 70 step 5 (docs/linux-qt6-plan.md): RobloxWebDoc (the in-Studio browser document) is QtWebKit,
+// which has no Qt 6 home. Decision (Pato, 2027-01-01,
+// docs/linux-webview.md): Linux Studio has no embedded web view;
+// URLs open in the system browser through LinuxOpenUrl
+// (xdg-open), and flows that read a result back out of the page
+// DOM stay unavailable on Linux until scoped a native fallback.
+// There is no in-Studio browser document on Linux: the Start
+// Page already opens an empty place offline, and URLs that
+// would open a web doc open in the system browser instead.
+// The class is fenced whole (Q_OBJECT included) so AUTOMOC
+// generates no meta-object referencing undefined slots.
+// So on Linux this header declares nothing -- deliberately no
+// stub class pretending the embedded view exists. Referencing
+// code must fence its Linux path the same way and route links
+// through LinuxOpenUrl. Windows/macOS keep QtWebKit from the
+// vendored Qt 4.8.5, unchanged. The guard names both macros so
+// moc sees the same fence as the compiler: RBX_LINUX comes from
+// the root CMake build, Q_OS_LINUX from QtGlobal below and from
+// the AUTOMOC compile definitions (RobloxStudio/CMakeLists.txt).
+#include <QtGlobal>
+
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+
 // Qt Headers
 #include <QObject>
 
@@ -90,3 +113,4 @@ private:
 	QString                              m_keyName;
 };
 
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
