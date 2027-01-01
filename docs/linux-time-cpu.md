@@ -1,8 +1,11 @@
-# Linux time, timers and CPU count (Phase 22)
+# Linux time, timers and CPU count (Phases 22 and 91)
 
 Phase 22 of `PHASES.md`: "`rbxTime`, `cpucount.cpp`,
 `HardwareInfo.cpp` on Linux (`clock_gettime`, `sched_getaffinity`,
 `/proc`). Gate: values sane under `taskset` and in a container."
+Phase 91 (CPU: simulation and replication) later folded the cgroup
+CPU quota into the usable-core count, closing the limitation Phase
+22 recorded below; the quota section is marked as such.
 
 This matters for Studio first: `RBX::Time` is the clock under the
 task scheduler, animation, physics stepping and every frame
@@ -65,7 +68,7 @@ immediately, intervals above 1e9 s (~31 years) are clamped rather
 than overflowing `time_t`, and `EINTR` resumes with the remaining
 time the kernel reports. The Windows `Sleep` path is unchanged.
 
-### Usable cores: physical cores capped by affinity
+### Usable cores: physical cores capped by affinity and quota
 
 `RbxTotalUsableCoreCount(defaultValue)` on Linux returns
 `min(physical cores, affinity CPUs)`, where the affinity count
@@ -77,13 +80,53 @@ Pinned to one CPU, the answer is 1 — the Phase 22 gate. If every
 query fails, `defaultValue` is honoured (now on every non-Windows
 platform, not just Windows).
 
-Cgroup CPU *quota* (bandwidth throttling, e.g. `cpu.max`) is
-deliberately not folded into the count: a quota throttles rather
-than removes CPUs, and sizing thread pools to a fractional quota
-is scheduler tuning (Phase 91), not a count. A container with a
-cpuset is covered by the affinity cap; a container with only a
-quota still reports host cores, and that limitation is recorded
-here rather than papered over.
+Phase 22 deliberately did not fold cgroup CPU *quota* (bandwidth
+throttling) into the count and recorded that as a limitation: a
+quota-only container kept full affinity and still reported host
+cores. Phase 91 closes it, because that is exactly the container
+shape that oversubscribes Studio's thread pools -- 32 threads of
+pool on a 2-CPU bandwidth budget, all queueing behind the throttle.
+
+#### Quota ceiling (Phase 91)
+
+`RbxTotalUsableCoreCount` on Linux now returns
+`min(physical cores, affinity CPUs, quota ceiling)`, where the
+quota ceiling is `ceil(quota / period)`, minimum 1. Ceil rather
+than floor: a 2.5-CPU quota really supplies two and a half CPUs of
+work, so 3 threads can use it (the third runs half the time) while
+2 would strand half a CPU, and a 0.5 quota still needs its 1
+thread. The fractional oversubscription is the same trade-off the
+affinity cap already makes with hyperthreads.
+
+Both hierarchies are read, from the process's own cgroup as named
+by `/proc/self/cgroup`:
+
+- **v2**: the `0::/path` line; `cpu.max` (`<quota|max> <period>`,
+  microseconds) under `/sys/fs/cgroup`, or under
+  `/sys/fs/cgroup/unified` on a hybrid mount.
+- **v1**: the `cpu` controller line; `cpu.cfs_quota_us` /
+  `cpu.cfs_period_us` under `/sys/fs/cgroup/cpu` or
+  `/sys/fs/cgroup/cpu,cpuacct`. Quota `-1` is v1's unlimited.
+
+Ancestors are walked up to the hierarchy root and the effective
+ceiling is the minimum over every level that sets one, because the
+binding quota is often on a parent (a systemd slice or a
+container's parent cgroup throttles the whole subtree). On a
+hybrid system v1 and v2 throttle independently, so the smaller
+ceiling wins; the absent hierarchy contributes nothing.
+
+"No ceiling" is the answer for every non-quota case -- `max`,
+`-1`, a missing/unreadable/malformed file, an unparseable
+`/proc/self/cgroup`, a path that would escape the hierarchy -- and
+a machine without a quota gets exactly the Phase 22 result. The
+quota only ever caps: it never raises the count (a quota may
+legitimately exceed the host's cores) and never stands in for an
+unknown physical count, though it does bound the caller's
+`defaultValue` fallback, since a measured hard limit should bound
+a guess. Nothing is invented from a failed read. The whole
+implementation lives in `Base/cpucount.cpp` (anonymous namespace,
+paths parameterised for fixture testing); no new file, header or
+CMake entry was needed, and non-Linux platforms are untouched.
 
 ### `RBX::CPUCount`: SystemUtil-backed on Linux
 
@@ -109,18 +152,43 @@ negative/NaN sleeps return immediately, `CPUCount` reports 8/4/1
 and rejects NULL, and `RbxTotalUsableCoreCount` returns 4 unpinned,
 2 under `taskset -c 0,1` and 1 under `taskset -c 0`.
 
+Phase 91 quota, proven in a sandbox harness the same way (the
+modified `cpucount.cpp` compiled with GCC 13.3
+`-std=c++11 -Wall -Wextra -Werror` against stub `CPUCount.h` /
+`rbx/SystemUtil.h`, quota parsing exercised against fixture
+`/proc/self/cgroup` + sysfs trees in a temporary directory):
+50/50 checks pass -- v2 `max` = no ceiling, quota 2.0 -> 2,
+0.5 -> 1, 2.5 -> 3 (ceil), missing/garbage/zero-period/overflow
+files = no ceiling, parent and root quotas bind, the `unified`
+hybrid base is found, a `..` path is rejected; v1 equivalents
+(2.0 -> 2, 0.5 -> 1, 2.5 -> 3, `-1` = no ceiling, missing period
+= no ceiling, `cpu,cpuacct` base, parent binds); hybrid v1+v2
+takes the smaller ceiling; and the combination rule
+`min(physical, affinity, quota)` including no-quota = the Phase 22
+result unchanged and quota never raising the count. On this
+machine (affinity 4, no quota present) the real query returns 4
+with a stubbed 32 physical cores, 2 under `taskset -c 0,1` and 1
+under `taskset -c 0`. The v2-only step was proven separately at
+36/36 before the v1 step landed on top of it.
+
 Not proven: the full repo build. There is still no `linux.yml` CI
 (the `workflows` permission blocker), so `Base` as a whole has not
-compiled in this phase; each commit says so. The container half of
-the gate is covered only insofar as a cpuset presents as affinity;
-a quota-only container is the recorded limitation above.
+compiled in either phase; each commit says so. The container half
+of the gate is covered for cpusets by affinity and for quotas by
+the fixture trees above; no real quota-limited container was
+available in the sandbox (this machine's own cgroup has no
+`cpu.max`), so a live Docker/systemd quota run remains unproven
+and is not claimed.
 
 ## Follow-ups
 
 - Phase 21 (threading/atomics, TaskScheduler tests) is the natural
   next consumer of a sane usable-core count.
-- Phase 91 (CPU: simulation and replication) owns quota-aware
-  thread sizing and any affinity policy beyond counting.
+- Phase 91 (CPU: simulation and replication) owns any affinity
+  policy beyond counting and re-measuring thread sizing against
+  frame time; the quota ceiling itself landed in this document's
+  Phase 91 section. A live quota-limited container run is the
+  remaining proof for it.
 - `Time::now<Fast>` on Linux is exactly `Precise`; if profiling
   (Phase 90) shows the `clock_gettime` vDSO call matters, that is
   where a cached/coarser fast clock belongs, with numbers.
