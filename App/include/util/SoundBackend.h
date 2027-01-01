@@ -50,9 +50,11 @@
 //     not done; lastError() on the object (or on the System for the
 //     create* calls) holds a human-readable reason. Nothing in this
 //     interface reports success for work it did not do: operations a
-//     backend cannot perform yet (OpenAL: file/memory decoding until
-//     the decoder dependency lands, EFX reverb/distortion, custom DSP,
-//     CPU/memory stats) return false with the reason named.
+//     backend cannot perform yet (OpenAL: EFX reverb/distortion,
+//     custom DSP, CPU/memory stats) return false with the reason
+//     named. File/memory decoding is NOT in that list anymore: since
+//     wave 7 the OpenAL backend decodes through system libsndfile
+//     (App/util/Linux/AudioDecode.{h,cpp}, docs/linux-audio.md).
 //   - Threading: the ended callback may run on a backend thread (FMOD)
 //     or not at all (OpenAL has no callback; Channel::pollEnded() is
 //     polled from SoundChannel::updateListenState on the job thread).
@@ -223,16 +225,21 @@ public:
 		float rolloffScale) = 0;
 	virtual bool setListener(const Vec3& position, const Vec3& velocity,
 		const Vec3& forward, const Vec3& up) = 0;
-	// Per-frame backend pump (FMOD System::update; a no-op success on
-	// OpenAL, whose mixing is done by the library -- documented in
-	// the implementation, not a fake).
+	// Per-frame backend pump (FMOD System::update; on OpenAL this
+	// refills the queued streaming buffers -- mixing itself is done
+	// by the library).
 	virtual bool update() = 0;
 	// SoundService::ReverbType ordinal.
 	virtual bool setReverb(int reverbType) = 0;
 
 	// Asset creation. is3D selects positional playback. The memory
 	// variant copies/decodes from the caller's buffer (the caller may
-	// free it on return); the file variant may stream from disk.
+	// free it on return); the file variant may stream from disk on
+	// FMOD and on OpenAL, where each channel decodes incrementally
+	// through libsndfile into a queued-buffer pump refilled by
+	// update() (docs/linux-audio.md). The memory variant decodes
+	// whole, under a 256 MiB decoded-PCM cap, and fails loudly
+	// over it.
 	virtual bool createSoundFromMemory(const char* data, std::size_t length,
 		bool is3D, Buffer** out) = 0;
 	virtual bool createStreamFromFile(const char* path, bool is3D,
