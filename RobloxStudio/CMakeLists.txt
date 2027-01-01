@@ -1,7 +1,8 @@
 # Roblox Studio executable target for desktop Linux.
 #
-# Audit and rationale: docs/linux-studio.md. In short: Studio builds
-# today only from RobloxStudio.vcxproj (Windows, vendored Qt 4.8.5 in
+# Audit and rationale: docs/linux-studio.md; Qt 6 migration sequence:
+# docs/linux-qt6-plan.md (Phase 70). In short: Studio builds today
+# only from RobloxStudio.vcxproj (Windows, vendored Qt 4.8.5 in
 # Library/Qt, moc/uic/rcc as MSBuild custom rules writing into the
 # source tree) and RobloxStudio.xcodeproj (macOS, Qt 4.8.5 frameworks
 # from the contrib tree, moc/uic/rcc shell rules writing into
@@ -14,13 +15,23 @@
 #   - Linux with RBX_BUILD_STUDIO=OFF (the default): returns after
 #     declaring the option, so existing Linux configures are
 #     unchanged until someone opts in.
-#   - Linux with RBX_BUILD_STUDIO=ON: requires a system Qt 4 with the
-#     same modules the IDE projects link (QtCore, QtGui, QtNetwork,
-#     QtXml, QtWebKit). It deliberately does NOT fall back to Qt 5/6:
-#     that port (plus the QTitanRibbon replacement/removal) is the
-#     open Phase 70 decision in PHASES.md, and no big Qt bump rides
-#     along with adding this target. Distros that dropped Qt 4 get a
-#     configure error naming that decision instead of a half-port.
+#   - Linux with RBX_BUILD_STUDIO=ON and RBX_STUDIO_QT_MAJOR=4 (the
+#     default, unchanged from before Phase 70 step 1): requires a
+#     system Qt 4 with the same modules the IDE projects link
+#     (QtCore, QtGui, QtNetwork, QtXml, QtWebKit).
+#   - Linux with RBX_BUILD_STUDIO=ON and RBX_STUDIO_QT_MAJOR=6
+#     (Phase 70 step 1): requires system Qt 6 packages (Core, Gui,
+#     Widgets, Network, Xml, PrintSupport, Concurrent -- the split
+#     of the old QtGui plus the modules the inventory found in use;
+#     see docs/linux-qt6-inventory.md), AUTOMOC/AUTOUIC/AUTORCC into
+#     the build tree, C++17 on this target only. Configure is the
+#     step 1 gate: the web-view sources (step 5) and the ribbon
+#     sources (step 6) are still in the source set below and do not
+#     compile against Qt 6 until those steps land, which the Qt 6
+#     branch warns about at configure time instead of pretending
+#     the target builds. The Qt 4 path stays selectable until the
+#     Qt 6 target builds; flipping the default and deleting the
+#     Qt 4 path is step 8 of the plan, in its own commit.
 #
 # Wiring: the root CMakeLists.txt declares RBX_BUILD_STUDIO (OFF by
 # default) and, when it is ON, add_subdirectory()s this directory
@@ -51,24 +62,73 @@ if(NOT CMAKE_PROJECT_NAME)
 endif()
 
 option(RBX_BUILD_STUDIO
-  "Build the Roblox Studio executable (Linux, system Qt 4; see docs/linux-studio.md)"
+  "Build the Roblox Studio executable (Linux, system Qt; see docs/linux-studio.md)"
   OFF)
 if(NOT RBX_BUILD_STUDIO)
   return()
 endif()
 
-find_package(Qt4 COMPONENTS QtCore QtGui QtNetwork QtXml QtWebKit)
-if(NOT QT4_FOUND)
+# Which system Qt the Linux Studio target builds against. Default 4
+# keeps every existing configure byte-identical in behaviour; 6 is
+# the Phase 70 port (docs/linux-qt6-plan.md), opt-in until its
+# step 8 flips this default. No Qt 5: the wave 7 decision skipped it.
+set(RBX_STUDIO_QT_MAJOR "4" CACHE STRING
+  "System Qt major version for Linux Studio: 4 (default) or 6 (Phase 70)")
+set_property(CACHE RBX_STUDIO_QT_MAJOR PROPERTY STRINGS 4 6)
+if(NOT RBX_STUDIO_QT_MAJOR STREQUAL "4" AND
+   NOT RBX_STUDIO_QT_MAJOR STREQUAL "6")
   message(FATAL_ERROR
-    "RBX_BUILD_STUDIO=ON needs a system Qt 4 (QtCore, QtGui, "
-    "QtNetwork, QtXml, QtWebKit), the modules RobloxStudio.vcxproj "
-    "and RobloxStudio.xcodeproj link from the vendored Qt 4.8.5. "
-    "No Qt 4 was found and this target does not substitute Qt 5/6: "
-    "that port is the open Phase 70 decision in PHASES.md "
-    "(see docs/linux-studio.md). Install Qt 4 development packages "
-    "or configure with -DRBX_BUILD_STUDIO=OFF.")
+    "RBX_STUDIO_QT_MAJOR=${RBX_STUDIO_QT_MAJOR} is not supported: "
+    "use 4 (system Qt 4, the default) or 6 (system Qt 6, Phase 70 "
+    "in docs/linux-qt6-plan.md). There is no Qt 5 path.")
 endif()
-include(${QT_USE_FILE})
+
+if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
+  # Components are the inventory's list (docs/linux-qt6-inventory.md):
+  # QtGui split into Gui + Widgets, PrintSupport and Concurrent for
+  # the classes that lived in QtGui in Qt 4. No WebEngine: the web
+  # view is step 5 of the plan and its decision (system browser on
+  # Linux) adds no component here. 6.2 is the floor the port is
+  # written against; the configure verified for step 1 is the
+  # system Qt 6.4.2 on the development machine, declared as such.
+  find_package(Qt6 6.2 COMPONENTS
+    Core Gui Widgets Network Xml PrintSupport Concurrent)
+  if(NOT Qt6_FOUND)
+    message(FATAL_ERROR
+      "RBX_BUILD_STUDIO=ON with RBX_STUDIO_QT_MAJOR=6 needs system "
+      "Qt 6 development packages (Core, Gui, Widgets, Network, Xml, "
+      "PrintSupport, Concurrent; on Debian/Ubuntu: qt6-base-dev). "
+      "No Qt 6 was found. This is Phase 70 step 1 in "
+      "docs/linux-qt6-plan.md; there is no vendored Qt and no Qt 5 "
+      "fallback. Install Qt 6, or configure with "
+      "-DRBX_STUDIO_QT_MAJOR=4 for the system Qt 4 path, or "
+      "-DRBX_BUILD_STUDIO=OFF.")
+  endif()
+  message(WARNING
+    "RobloxStudio: Qt 6 configure (Phase 70 step 1). The web-view "
+    "sources (step 5) and ribbon sources (step 6) are still in the "
+    "source set and do not compile against Qt 6 yet; a successful "
+    "configure here is not a building Studio. See "
+    "docs/linux-qt6-plan.md.")
+  set(RBX_STUDIO_QT_LIBRARIES
+    Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network Qt6::Xml
+    Qt6::PrintSupport Qt6::Concurrent)
+else()
+  find_package(Qt4 COMPONENTS QtCore QtGui QtNetwork QtXml QtWebKit)
+  if(NOT QT4_FOUND)
+    message(FATAL_ERROR
+      "RBX_BUILD_STUDIO=ON needs a system Qt 4 (QtCore, QtGui, "
+      "QtNetwork, QtXml, QtWebKit), the modules RobloxStudio.vcxproj "
+      "and RobloxStudio.xcodeproj link from the vendored Qt 4.8.5. "
+      "No Qt 4 was found. The Qt 6 port is Phase 70 "
+      "(docs/linux-qt6-plan.md) and is opt-in for now: configure "
+      "with -DRBX_STUDIO_QT_MAJOR=6 to use system Qt 6, install "
+      "Qt 4 development packages, or configure with "
+      "-DRBX_BUILD_STUDIO=OFF.")
+  endif()
+  include(${QT_USE_FILE})
+  set(RBX_STUDIO_QT_LIBRARIES ${QT_LIBRARIES})
+endif()
 
 # Source set: RobloxStudio.vcxproj's ClCompile list minus
 #   - the 73 checked-in generated files (moc_*.cpp, qrc_*.cpp),
@@ -271,15 +331,33 @@ set(RBX_STUDIO_UI_FORMS
   Roblox Studio 2013 dialog.ui
   TeamCreate.ui)
 
-qt4_wrap_cpp(RBX_STUDIO_MOC_SOURCES ${RBX_STUDIO_MOC_HEADERS})
-qt4_wrap_ui(RBX_STUDIO_UI_HEADERS ${RBX_STUDIO_UI_FORMS})
-qt4_add_resources(RBX_STUDIO_RCC_SOURCES RobloxStudio.qrc)
+if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
+  # AUTOMOC/AUTOUIC/AUTORCC (target properties below) generate into
+  # the build tree from the headers, forms and .qrc listed here;
+  # nothing is written into the source tree, unlike the IDE rules.
+  add_executable(RobloxStudio
+    ${RBX_STUDIO_SOURCES}
+    ${RBX_STUDIO_MOC_HEADERS}
+    ${RBX_STUDIO_UI_FORMS}
+    RobloxStudio.qrc)
+  set_target_properties(RobloxStudio PROPERTIES
+    AUTOMOC ON
+    AUTOUIC ON
+    AUTORCC ON)
+  # Qt 6 headers require C++17; scoped to this target so the root
+  # build and the Qt 4 path keep their existing language level.
+  target_compile_features(RobloxStudio PRIVATE cxx_std_17)
+else()
+  qt4_wrap_cpp(RBX_STUDIO_MOC_SOURCES ${RBX_STUDIO_MOC_HEADERS})
+  qt4_wrap_ui(RBX_STUDIO_UI_HEADERS ${RBX_STUDIO_UI_FORMS})
+  qt4_add_resources(RBX_STUDIO_RCC_SOURCES RobloxStudio.qrc)
 
-add_executable(RobloxStudio
-  ${RBX_STUDIO_SOURCES}
-  ${RBX_STUDIO_MOC_SOURCES}
-  ${RBX_STUDIO_UI_HEADERS}
-  ${RBX_STUDIO_RCC_SOURCES})
+  add_executable(RobloxStudio
+    ${RBX_STUDIO_SOURCES}
+    ${RBX_STUDIO_MOC_SOURCES}
+    ${RBX_STUDIO_UI_HEADERS}
+    ${RBX_STUDIO_RCC_SOURCES})
+endif()
 
 # Defines from the IDE projects, minus WIN32/QT_DLL/_SECURE_SCL and
 # USE_PCH_HEADERS (no MSVC PCH on Linux). QT_NO_KEYWORDS is load
@@ -291,6 +369,17 @@ target_compile_definitions(RobloxStudio PRIVATE
   QT_THREAD_SUPPORT
   MACONLY_ADVANCED_DOCK_WIDGETS
   BOOST_THREAD_PROVIDES_FUTURE_CONTINUATION)
+if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
+  # AUTOMOC passes this target's compile definitions to moc, and
+  # moc predefines no platform macro of its own (verified with the
+  # system Qt 6.4.2 moc: only Q_MOC_RUN). Q_OS_LINUX is already
+  # defined by Qt headers for the compiler; defining it here too
+  # keeps moc's view of platform-guarded Q_OBJECT classes and
+  # slots identical to the compiler's (Phase 70 step 3 moves the
+  # guards to Q_OS_* spellings). Linux-only file, so no other
+  # platform's moc ever sees this.
+  target_compile_definitions(RobloxStudio PRIVATE Q_OS_LINUX)
+endif()
 
 # Include directories from RobloxStudio.vcxproj, minus the vendored
 # Windows trees (Library/Qt, Library/SDL2, Library/boost, Win,
@@ -323,7 +412,7 @@ target_include_directories(RobloxStudio PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/../Rendering/GfxCore/include)
 
 if(TARGET roblox)
-  target_link_libraries(RobloxStudio PRIVATE roblox ${QT_LIBRARIES})
+  target_link_libraries(RobloxStudio PRIVATE roblox ${RBX_STUDIO_QT_LIBRARIES})
 else()
   # Standalone configure: syntax/guard checking only. Say so instead
   # of failing at generate time with an undefined-target error that
@@ -333,12 +422,12 @@ else()
     "executable will not link the engine. Configure from the repo "
     "root with -DRBX_BUILD_STUDIO=ON instead "
     "(see docs/linux-studio.md).")
-  target_link_libraries(RobloxStudio PRIVATE ${QT_LIBRARIES})
+  target_link_libraries(RobloxStudio PRIVATE ${RBX_STUDIO_QT_LIBRARIES})
 endif()
 
 # QTitanRibbon (qtnribbon3.lib on Windows, libqtnribbon.dylib on
 # macOS) has no Linux build in the repo; replacing or removing it is
-# part of the Phase 70 decision. Link it only when the builder
+# Phase 70 step 6 (docs/linux-qt6-plan.md). Link it only when the builder
 # points at a locally built archive, and warn otherwise -- the
 # ribbon symbols will be unresolved, which must not look like a
 # successful Studio link.

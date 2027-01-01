@@ -1,12 +1,17 @@
 # Roblox Studio Qt 6 migration plan (Phase 70, wave 8)
 
-> **Status: plan only. No Qt bump is executed by this document.**
+> **Status: step 1 executed (wave 9); steps 2-8 pending.**
+> Step 1 (CMake Qt 6 target beside the Qt 4 guard) landed with
+> `RBX_STUDIO_QT_MAJOR=4|6`, default 4 unchanged, AUTOMOC /
+> AUTOUIC / AUTORCC and C++17 on the Qt 6 target only, and a
+> configure-time warning that the web-view (step 5) and ribbon
+> (step 6) sources do not compile against Qt 6 yet. No default
+> has flipped and no Qt 4 path has been deleted: that is step 8.
 > Decision (wave 7, `docs/linux-studio.md`): Qt 6 system packages
 > on Linux, no Qt 5 stepping stone. Inventory:
 > `docs/linux-qt6-inventory.md`. This plan sequences the port so
 > each step is one commit with a build gate, per the project
-> method, and so Windows/macOS keep working at every step. Nothing
-> here changes the guarded CMake target until step 1 lands.
+> method, and so Windows/macOS keep working at every step. > The guarded CMake target changes only as each step lands.
 
 ## Ground rules
 
@@ -33,6 +38,12 @@
   of silently landing on Qt 5.
 
 ## Decisions needed before step 5 (not before step 1)
+
+Resolved 2027-01-01 (Pato): decision 1 is (b) -- web view via the
+system browser on Linux, no embedded WebEngine; decision 2
+(ribbon) stays open. Steps 5-6 execute those outcomes; steps 1-4
+below were written to be valuable under every outcome and are
+unaffected by the choice.
 
 Steps 1–4 need no product decision. These two do, and the plan
 is written so they can be decided while steps 1–4 run:
