@@ -59,26 +59,37 @@ private:
 	QString generateAuthenticationUrl(const QString& authUrl, const QString& ticket);
 
 	int getHttpUserId();
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+	// WebKit auth: Linux has no embedded web view and no
+	// WebKit user to sync (the web view is the system
+	// browser, docs/linux-webview.md), so the whole WebKit
+	// side is fenced out there instead of stubbed. HTTP-layer
+	// authentication above stands on its own; the public
+	// waitForQtWebkitAuthentication() entry point stays
+	// declared and is a declared no-op on Linux.
 	int getWebKitUserId();
-	
-	// WebKit auth
 	int authenticateWebKitFromHttp();
 	int authenticateWebKitFromUrlWithTicket(const QString& url, const QString& ticket);
 	int doWebKitAuthentication(const QString& url);
 	void deAuthenticateWebKitLayer();
+#endif
 
 	// WinINet auth
 	QString doHttpGetRequest(const QString& url, const RBX::HttpAux::AdditionalHeaders& externalHeaders = RBX::HttpAux::AdditionalHeaders());
 
 	/*override*/bool eventFilter(QObject * watched, QEvent * evt);
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	void authenticateQtWebkitSessionAsync();
+#endif
 
 	bool authenticateHttpSession(const QString& authenticationURL);
 	bool authenticateHttpSession();
-	
+
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	bool authenticateQtWebkitSession(const QString& authenticationURL);
 	bool authenticateQtWebkitSession();
+#endif
 
 	bool deAuthenticateHttpSession();
 
@@ -87,8 +98,10 @@ private:
 	QFuture<bool>             m_HttpAuthenticationFuture;
 	QFutureWatcher<bool>      m_HttpAuthenticationFutureWatcher;
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	QFuture<bool>             m_QtWebkitAuthenticationFuture;
 	QFutureWatcher<bool>      m_QtWebkitAuthenticationFutureWatcher;
+#endif
 
 	int                       m_CurrentHttpRequestState;
 	bool                      m_bHttpSessionAuthenticationState;

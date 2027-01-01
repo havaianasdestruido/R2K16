@@ -33,7 +33,9 @@
 #include "Util/RobloxGoogleAnalytics.h"
 #include "Util/MachineIdUploader.h"
 #include "V8DataModel/ContentProvider.h"
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include "RobloxWebDoc.h"
+#endif
 #include "RobloxDocManager.h"
 
 #include "RobloxServicesTools.h"
@@ -186,6 +188,7 @@ int AuthenticationHelper::getHttpUserId()
 	return result;
 }
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 /*
 * Gets user-id of the user logged into webkit layer
 * @Returns: user-id, 0 if no user is logged in
@@ -208,6 +211,8 @@ int AuthenticationHelper::getWebKitUserId()
 	}
 	return userId;
 }
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 
 bool AuthenticationHelper::authenticateHttpLayer()
 {	
@@ -245,6 +250,7 @@ QString AuthenticationHelper::generateAuthenticationUrl(const QString& authUrl, 
 	return compoundStr;
 }
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 int AuthenticationHelper::authenticateWebKitFromUrlWithTicket(const QString& url, const QString& ticket)
 {
 	if(!url.isEmpty() && !ticket.isEmpty())
@@ -297,6 +303,8 @@ void AuthenticationHelper::deAuthenticateWebKitLayer()
 		networkReply->deleteLater();
 	}
 }
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 
 /*
 * Authenticate the WinINet layer by making a request to this url.
@@ -409,6 +417,7 @@ bool AuthenticationHelper::eventFilter(QObject * watched, QEvent * evt)
 	return QObject::eventFilter(watched, evt);
 }
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 int AuthenticationHelper::authenticateWebKitFromHttp()
 {
 	// first verify is we've an user id for http, if not then just return
@@ -427,6 +436,8 @@ int AuthenticationHelper::authenticateWebKitFromHttp()
 
 	return 0;
 }
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 
 void AuthenticationHelper::onSSLErrors(QNetworkReply* networkReply, const QList<QSslError> & errlist)
 {
@@ -499,7 +510,11 @@ void AuthenticationHelper::authenticateHttpSessionAsync(bool state)
 		return;
 
 	// if either of the concurrent jobs are running then we will have the authentication done
-	if (((int)state == m_CurrentHttpRequestState) && (m_HttpAuthenticationFutureWatcher.isRunning() || m_QtWebkitAuthenticationFuture.isRunning()))
+	if (((int)state == m_CurrentHttpRequestState) && (m_HttpAuthenticationFutureWatcher.isRunning()
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+			|| m_QtWebkitAuthenticationFuture.isRunning()
+#endif
+			))
 		return;
 
 	// make sure there's no other http authentication request is running
@@ -584,6 +599,7 @@ bool AuthenticationHelper::deAuthenticateHttpSession()
 	return true;
 }
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 bool AuthenticationHelper::authenticateQtWebkitSession(const QString& authenticationUrl)
 {
 	bool result = false;
@@ -643,6 +659,8 @@ bool AuthenticationHelper::authenticateQtWebkitSession()
 
 	return false;
 }
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 
 QString AuthenticationHelper::getHttpRequest(const QString& urlString, const RBX::HttpAux::AdditionalHeaders& externalHeaders)
 {
