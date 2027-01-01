@@ -33,8 +33,8 @@
 // Buffer::decodeFile()/decodeMemory() run the system-libsndfile
 // decoder in AudioDecode.{h,cpp} (docs/linux-audio-decode.md) and
 // upload the result through loadPcm(). That is what
-// SoundBackend::System::createSoundFromMemory() calls, so the
-// memory asset path (every shipped sound) now produces audible
+// SoundBackend::System::createSoundFromMemory() and
+// createStreamFromFile() call, so asset loads now produce audible
 // sound instead of failing at the decode step. Decoding is
 // whole-file into memory, capped by AudioDecode::DecodeOptions::
 // maxPcmBytes (256 MiB); there is still no queued-buffer streaming

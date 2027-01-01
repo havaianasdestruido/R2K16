@@ -725,10 +725,14 @@ bool Source::applyDistortion(float level)
 //   - reverb/distortion -> EFX effect slots, not implemented yet,
 //     return false (NoReverb is a genuine no-op success);
 //   - asset decoding -> OpenAL plays PCM only, so
-//     createSoundFromMemory decodes the whole asset with system
-//     libsndfile (AudioDecode, per docs/linux-audio-decode.md) and
-//     uploads it through Buffer::loadPcm. 3D assets are downmixed
-//     to mono (OpenAL only spatialises mono); 2D assets keep stereo.
+//     createSoundFromMemory/createStreamFromFile decode the whole
+//     asset with system libsndfile (AudioDecode, per
+//     docs/linux-audio-decode.md) and upload it through
+//     Buffer::loadPcm. 3D assets are downmixed to mono (OpenAL only
+//     spatialises mono); 2D assets keep stereo. There is no
+//     queued-buffer streaming pump: the stream entry point decodes
+//     whole-file under AudioDecode's PCM cap and fails clearly over
+//     it (docs/linux-audio.md).
 //   - ended notification -> OpenAL has no callback, so
 //     Channel::pollEnded() reports the stopped state once and
 //     SoundChannel polls it from updateListenState.
@@ -773,6 +777,17 @@ public:
     {
         // is3D_ decides the downmix: OpenAL spatialises mono only.
         if (!buffer_.decodeMemory(data, size, is3D_))
+        {
+            lastError_ = buffer_.lastError();
+            return false;
+        }
+        lastError_.clear();
+        return true;
+    }
+
+    bool decodeFile(const char* path)
+    {
+        if (!buffer_.decodeFile(path, is3D_))
         {
             lastError_ = buffer_.lastError();
             return false;
@@ -1346,14 +1361,43 @@ public:
         return true;
     }
 
-    virtual bool createStreamFromFile(const char* path, bool, Buffer** out)
+    virtual bool createStreamFromFile(const char* path, bool is3D,
+                                      Buffer** out)
     {
         *out = NULL;
-        lastError_ = std::string(
-            "createStreamFromFile: no audio decoder linked yet and "
-            "no queued-buffer streaming pump (Phase 16); cannot "
-            "stream ") + (path ? path : "(null)");
-        return false;
+        if (!opened_)
+        {
+            lastError_ = "createStreamFromFile: system not open";
+            return false;
+        }
+        if (!path || !*path)
+        {
+            lastError_ = "createStreamFromFile: empty file path";
+            return false;
+        }
+        // Honest whole-file decode, not streaming: Sound::tryLoad
+        // routes files at/above MinSoundStreamSizeBytes (512000)
+        // here expecting FMOD_CREATESTREAM, but no queued-buffer
+        // pump exists yet, so the file is decoded entire into one
+        // OpenAL buffer under AudioDecode's cap (256 MiB of PCM,
+        // roughly 25 minutes of stereo 44.1 kHz / 50 minutes mono).
+        // Memory cost is that decoded PCM plus OpenAL's copy of it,
+        // transiently; the DecodedPcm is freed on return. Over the
+        // cap this fails with the missing streaming pump named as
+        // the cause -- never truncated playback pretending to be
+        // the whole file. A real pump (sf_open kept alive, buffers
+        // queued/refilled from the update path, loop/seek semantics)
+        // is the follow-up that lifts the cap; docs/linux-audio.md.
+        OpenAlBuffer* buffer = new OpenAlBuffer(is3D);
+        if (!buffer->decodeFile(path))
+        {
+            lastError_ = buffer->lastError();
+            delete buffer;
+            return false;
+        }
+        lastError_.clear();
+        *out = buffer;
+        return true;
     }
 
     virtual bool play(Buffer* buffer, bool paused, Channel** out)
