@@ -12,14 +12,24 @@
 
 class QDomElement;
 
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+// Native ribbon: there is no RobloxRibbonMainWindow (it is the
+// QTitanRibbon window class). The emulator only ever calls
+// addAction() on the window, so QMainWindow is the honest type
+// and lets the native populateMenu hook pass the main window.
+class QMainWindow;
+#else
 class RobloxRibbonMainWindow;
+#endif
 
 class StudioDeviceEmulator : public QObject
 {
 	Q_OBJECT
 public:
-	StudioDeviceEmulator() 
-		: m_isEmulatingTouch(false)
+	StudioDeviceEmulator()
+		: mainWindow(NULL)
+		, m_deviceMenu(NULL)
+		, m_isEmulatingTouch(false)
 		, m_currentWidth(0)
 		, m_currentHeight(0)
 	{}
@@ -59,7 +69,11 @@ public:
 
 	void activateCurrentDevice();
 	
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	void addEmulationChildren(QMainWindow* mainWindow, QObject* pParent);
+#else
 	void addEmulationChildren(RobloxRibbonMainWindow* mainWindow, QObject* pParent);
+#endif
 
 	QHash<QAction*, StudioDeviceEmulator::EmulationDevice> getDeviceMap();
 	QList<StudioDeviceEmulator::EmulationDevice> getDeviceList();
@@ -82,7 +96,11 @@ private:
 
 	QAction* createAction(EmulationDevice device);
 
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	QMainWindow*            mainWindow;
+#else
 	RobloxRibbonMainWindow* mainWindow;
+#endif
 	QMenu*					   m_deviceMenu;
 
 	bool m_isEmulatingTouch;

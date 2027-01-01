@@ -21,7 +21,11 @@
 #include "IRobloxDoc.h"
 #include "RobloxDocManager.h"
 #include "RobloxIDEDoc.h"
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+#include <QMainWindow>
+#else
 #include "RobloxRibbonMainWindow.h"
+#endif
 #include "RobloxSettings.h"
 
 const static QString deviceActionName = "EmulationDevice";
@@ -167,7 +171,11 @@ void StudioDeviceEmulator::deviceActivated()
 	}
 }
 
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+void StudioDeviceEmulator::addEmulationChildren(QMainWindow* mainWindow, QObject* pParent)
+#else
 void StudioDeviceEmulator::addEmulationChildren(RobloxRibbonMainWindow* mainWindow, QObject* pParent)
+#endif
 {
 	m_deviceMenu = qobject_cast<QMenu*>(pParent);
 	this->mainWindow = mainWindow;
@@ -207,7 +215,7 @@ void StudioDeviceEmulator::addDevice(EmulationDevice device, bool isInitPopulati
 
 	QAction* addEmulationAction = NULL;
 
-	if (!isInitPopulation)
+	if (!isInitPopulation && !m_deviceMenu->actions().isEmpty())
 	{
 		addEmulationAction = m_deviceMenu->actions().last();
 		m_deviceMenu->removeAction(addEmulationAction);
@@ -232,13 +240,19 @@ void StudioDeviceEmulator::addDevice(EmulationDevice device, bool isInitPopulati
 
 void StudioDeviceEmulator::removeDevice(EmulationDevice device)
 {
+	// Collect first: erasing from m_deviceMap while iterating
+	// it invalidated the iterator the loop then incremented.
+	QList<QAction*> actionsToRemove;
 	for (QHash<QAction*, EmulationDevice>::iterator iter = m_deviceMap.begin(); iter != m_deviceMap.end(); ++iter)
 	{
 		if (*iter == device)
-		{
-			m_deviceMenu->removeAction(iter.key());
-			m_deviceMap.erase(iter);
-		}
+			actionsToRemove.append(iter.key());
+	}
+	for (int ii = 0; ii < actionsToRemove.size(); ++ii)
+	{
+		if (m_deviceMenu)
+			m_deviceMenu->removeAction(actionsToRemove.at(ii));
+		m_deviceMap.remove(actionsToRemove.at(ii));
 	}
 
 	int deviceIndex = m_deviceList.indexOf(device);
@@ -255,7 +269,8 @@ void StudioDeviceEmulator::removeDevice(QAction* action)
 		if (deviceIndex != -1)
 			m_deviceList.takeAt(deviceIndex);
 	}
-	m_deviceMenu->removeAction(action);
+	if (m_deviceMenu)
+		m_deviceMenu->removeAction(action);
 	m_deviceMap.remove(action);
 	storeEmulationList();
 }
