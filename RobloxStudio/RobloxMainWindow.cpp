@@ -3088,16 +3088,17 @@ void RobloxMainWindow::saveApplicationStates()
 	settings.setValue("rbxCommandHistory", m_pScriptComboBox->commandHistory());
 
 	//TODO: Move this to RobloxRibbonMainWindow.cpp
-#ifndef RBX_STUDIO_RIBBON_NATIVE
+	// Ribbon layout only, on every backend: the native layout
+	// saves through the same call now that
+	// RobloxQuickAccessConfig drives quickAccessToolBar() and
+	// setupNativeToolBar() loaded the saved set into its
+	// collection, so this writes the real current set instead
+	// of an XML-only subset. The classic layout has no
+	// quick-access bar on either backend and saves nothing,
+	// exactly as before; isRibbonStyle() is the layout
+	// question that decides it, not the backend macro.
 	if (isRibbonStyle())
 		RobloxQuickAccessConfig::singleton().saveQuickAccessConfig();
-#endif
-	// Native: quick-access visibility is read from the saved
-	// configuration in setupNativeToolBar() but not written
-	// back here, because RobloxQuickAccessConfig still drives
-	// the Qtitan quick-access bar (its constructor dereferences
-	// ribbonBar()). Toolbar positions/sizes above do persist
-	// through saveState(), under the native settings keys.
 }
 
 void RobloxMainWindow::loadDefaultApplicationState()
