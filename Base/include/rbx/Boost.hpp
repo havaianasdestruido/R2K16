@@ -31,8 +31,16 @@ using boost::weak_ptr;
 #else 
 #include "RbxFormat.h"
 #include <pthread.h>
-// This is a hack. Truncates a pointer.
-#define GetCurrentThreadId() (static_cast<unsigned>(reinterpret_cast<long>(pthread_self())))
+#include <sched.h>   // Phase 21: sched_yield() was used without its header
+#include <stdint.h>  // Phase 21: uintptr_t for the thread-id cast below
+// Phase 21: this used to truncate pthread_self() to unsigned (32 bits).
+// On 64-bit Linux pthread_t is a pointer, so two live threads could
+// compare equal after truncation -- and the reentrant concurrency
+// catcher in threadsafe.h keys "same thread" off this value, turning
+// a collision into a false recursive-lock pass or a spurious crash.
+// unsigned long is pointer-sized on Linux/macOS (LP64), so the cast
+// is now exact there; callers already store it in unsigned long.
+#define GetCurrentThreadId() (static_cast<unsigned long>(reinterpret_cast<uintptr_t>(pthread_self())))
 #define SwitchToThread() {sched_yield();}
 // We may decide to use the following instead on Mac, but we would prefer the above.
 //#define SwitchToThread() {struct timespec req = {0, 1}; nanosleep(&req, NULL);}
