@@ -855,6 +855,17 @@ void RobloxMainWindow::handleCommandLineOptions()
     bool openedPlace = handleFileOpen(fileLocationArg,IRobloxDoc::IDE,scriptArg);
     if(!openedPlace)
     {
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+        // Studio offline is the heart of the Linux port (PHASES.md):
+        // launched with no place, no script and no website auth
+        // ticket, open an empty local place (same as File > New)
+        // instead of the web Start Page, which is a login page and a
+        // dead end without network/account. A website launch (script
+        // or ticket present) keeps the Start Page behaviour below.
+        if (scriptArg.isEmpty() && urlArg.isEmpty() && ticketArg.isEmpty())
+            openedPlace = handleFileOpen(NEW_PLACE_FILENAME,IRobloxDoc::IDE);
+        if (!openedPlace)
+#endif
         // if nothing else opened, open a start web page
         actionStartPage->setChecked(true);
     }
