@@ -24,16 +24,30 @@
 class QToolBar;
 class QAction;
 
+// Linux native ribbon (RBX_STUDIO_RIBBON=native, the default;
+// docs/linux-ribbon.md, docs/linux-plugin-host.md): there is no
+// QTitanRibbon in this build, so the Qtitan types below only exist
+// in the qtitan backend (and in the Windows/macOS IDE builds,
+// which never define RBX_STUDIO_RIBBON_NATIVE). Plugin toolbars
+// are real QToolBars on the main window in the native build --
+// the same path the classic (non-ribbon) UI style always used --
+// so plugins load and their buttons work; only the ribbon-group
+// hosting (Plugins/Terrain/Transform pages, quick-access proxy
+// insertion) is unavailable there, declared in
+// RobloxPluginHost::init() instead of faked.
+
 namespace RBX
 {
 	class DataModel;
 }
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 namespace Qtitan
 {
     class RibbonGroup;
     class RibbonPage;
 }
+#endif
 
 class RobloxPluginHost: public QObject, public RBX::IStudioPluginHost
 {
@@ -126,7 +140,9 @@ private:
 	static void doLoadModelPlugin(RBX::DataModel* dataModel, const QString& filename, int assetId);
 
 	void removeActionsFromMap(QObject* parent);
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	void handleTerrainRibbonGroupDeletion();
+#endif
 
     QString getToolbarName(int id) const;
 
@@ -140,10 +156,12 @@ private:
 
     QMap<int,QToolBar*>             m_ToolBarMap;
     QMap<int,QAction*>              m_ActionMap;
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
     QMap<int,Qtitan::RibbonGroup*>  m_RibbonGroupMap;
 
 	Qtitan::RibbonPage*			    m_PluginsToolbar;
 	Qtitan::RibbonPage*			    m_TerrainToolbar;       // Hack for terrain until these become native
+#endif
     int                             m_TerrainToolbarID;
 	int								m_TransformToolbarID;
 	int                             m_ConvertToSmoothID;
