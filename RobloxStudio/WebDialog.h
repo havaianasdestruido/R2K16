@@ -5,6 +5,32 @@
 
 #pragma once
 
+// Phase 70 step 5 (docs/linux-qt6-plan.md): WebDialog/UploadDialog/ImportAssetDialog (embedded web dialogs) is QtWebKit,
+// which has no Qt 6 home. Decision (Pato, 2027-01-01,
+// docs/linux-webview.md): Linux Studio has no embedded web view;
+// URLs open in the system browser through LinuxOpenUrl
+// (xdg-open), and flows that read a result back out of the page
+// DOM stay unavailable on Linux until scoped a native fallback.
+// These dialogs read a result element out of the page DOM
+// (#DialogResult), which a system browser cannot hand back,
+// so upload/import-asset are unavailable on Linux until
+// scoped a native fallback (native file dialog + the existing
+// HTTP layer). Studio must not pretend it observed an outcome
+// in the user's browser. The classes are fenced whole
+// (Q_OBJECT included) so AUTOMOC generates no meta-object
+// referencing undefined slots.
+// So on Linux this header declares nothing -- deliberately no
+// stub class pretending the embedded view exists. Referencing
+// code must fence its Linux path the same way and route links
+// through LinuxOpenUrl. Windows/macOS keep QtWebKit from the
+// vendored Qt 4.8.5, unchanged. The guard names both macros so
+// moc sees the same fence as the compiler: RBX_LINUX comes from
+// the root CMake build, Q_OS_LINUX from QtGlobal below and from
+// the AUTOMOC compile definitions (RobloxStudio/CMakeLists.txt).
+#include <QtGlobal>
+
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+
 // Qt Headers
 #include <QDialog>
 #include "RobloxSavingStateDialog.h"
@@ -81,3 +107,5 @@ public:
 private:
 	int m_AssetId;
 };
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
