@@ -3,6 +3,7 @@
 #pragma once
 
 #include <queue>
+#include <stdexcept> // Phase 21: std::runtime_error in the pthread mutex below
 #include "rbx/Boost.hpp"
 #include "rbx/Thread.hpp"
 #include "rbx/rbxTime.h"
@@ -72,12 +73,13 @@ namespace RBX
 		{
 		public:
 			scoped_lock(mutex& m0):m(m0){
-				int rc = pthread_mutex_lock(&m.sl);
-				if(rc != 0)
-				{
-					//fprintf(stderr,"Test FAILED: child failed to get spin lock,error code:%d\n" , rc);
-				}
-				//::EnterCriticalSection(&m.sl);
+				// Phase 21: a failed lock used to fall through silently,
+				// so the caller ran its critical section unlocked. Fail
+				// loud instead, like the mutex constructor already does
+				// for pthread_mutex_init. (Unlock in the destructor stays
+				// best-effort: destructors must not throw.)
+				if(pthread_mutex_lock(&m.sl) != 0)
+					throw std::runtime_error("failed in mutex scoped_lock to lock pthread_mutex.");
 			}
 			~scoped_lock(){
 				if(pthread_mutex_unlock(&m.sl)!=0)
@@ -187,7 +189,18 @@ namespace rbx
         }
 		
 		void lock(){
-			while(sl.compare_and_swap(1,0)!=0){}
+			// Phase 21: bounded spin, then yield. The old loop spun
+			// forever at full CPU; on Linux that starves the holder
+			// when threads outnumber cores (TaskScheduler sizes its
+			// pool from the CPU count) and burns a core in Studio
+			// idle paths. SwitchToThread() is the Win32 API on
+			// Windows and sched_yield() via Boost.hpp elsewhere.
+			for(int spins = 0; sl.compare_and_swap(1,0)!=0; ++spins){
+				if(spins >= 64){
+					SwitchToThread();
+					spins = 0;
+				}
+			}
 		}
         void unlock(){
             sl.compare_and_swap(0,1);
@@ -198,9 +211,7 @@ namespace rbx
 		public:
 			scoped_lock(spin_mutex& m0) : m(m0)
 			{
-				for(;;){
-					if(m.try_lock()) break;
-				}
+				m.lock(); // Phase 21: share the bounded-spin/yield path above
 			}
 
 			~scoped_lock()
