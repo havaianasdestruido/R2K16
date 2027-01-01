@@ -1270,12 +1270,26 @@ void NativeToolBar::Impl::parseQuickAccessBar(const QDomElement& el)
             bar->addAction(action);
     }
     // The ribbon connected customizeQuickAccessAction to its
-    // dialog; here the action is reused as-is and the host keeps
-    // its own connection.
+    // dialog. Here the host hook owns that connection: with it,
+    // triggering the action runs the host's customize flow;
+    // without it the action is disabled and named in warnings()
+    // rather than clickable and dead (the dialog apply/save
+    // retarget at this toolbar is still outstanding host-side).
     if (QAction* customize = findExistingAction(
             QStringLiteral("customizeQuickAccessAction"))) {
         bar->addSeparator();
         bar->addAction(customize);
+        if (host().customizeQuickAccess) {
+            QObject::connect(customize, &QAction::triggered, self,
+                             [this]() { host().customizeQuickAccess(); });
+        } else {
+            customize->setEnabled(false);
+            warn(QStringLiteral("customizeQuickAccessAction has no "
+                                "customizeQuickAccess host hook: "
+                                "quick-access customization is "
+                                "unavailable and the action is "
+                                "disabled"));
+        }
     }
 }
 

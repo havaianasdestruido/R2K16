@@ -117,6 +117,13 @@ struct NativeToolBarHost
     // UpdateUIManager::onMenuShow equivalent, called on every
     // menu's aboutToShow so the host can refresh enabled/checked
     // state (and fill dynamic menus such as switchWindowsMenu).
+    // Note: a slot that identifies the menu through sender()
+    // (onMenuShow does) cannot be driven through this hook --
+    // the lambda connection makes the toolbar the sender -- so
+    // the integrating window connects such a slot directly to
+    // each built menu's aboutToShow after the build, which is
+    // the connection the ribbon made. This hook is for hosts
+    // that take the menu as an argument.
     std::function<void(QMenu* menu)> menuAboutToShow;
 
     // Fill a MenuButton menu with dynamic children before its XML
@@ -150,6 +157,15 @@ struct NativeToolBarHost
     // XML attribute decides (visible only when visible="true", the
     // ribbon's default when no saved config exists).
     std::function<bool(const QString& objectName, bool xmlVisible)> quickAccessVisible;
+
+    // customizeQuickAccessAction activation (the ribbon opened
+    // QuickAccessConfigDialog). The action is appended to the
+    // quick-access toolbar either way; without this hook it is
+    // disabled and named in warnings() instead of sitting there
+    // clickable and dead, because the dialog's apply/save path
+    // still has to be retargeted at the native quick-access
+    // toolbar before opening it would mean anything.
+    std::function<void()> customizeQuickAccess;
 
     // FFlag::StudioSeparateActionByActivationMethod. When true the
     // host wires iscommonslot/split actions itself, so this class

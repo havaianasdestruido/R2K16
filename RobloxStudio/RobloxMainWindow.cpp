@@ -1268,16 +1268,20 @@ void RobloxMainWindow::setupNativeToolBar()
 	// not covered by the ribbon's per-menu connections either.
 	QList<QMenu*> menus = findChildren<QMenu*>();
 	for (int i = 0; i < menus.length(); i++)
-		connect(menus.at(i), SIGNAL(aboutToShow()), &UpdateUIManager::Instance(), SLOT(onMenuShow()));
+		connect(menus.at(i), SIGNAL(aboutToShow()), &UpdateUIManager::Instance(), SLOT(onMenuShow()), Qt::UniqueConnection);
 
-	// customizeQuickAccessAction is appended to the quick
-	// access toolbar by NativeToolBar but intentionally not
-	// connected yet: QuickAccessConfigDialog drives
-	// RobloxQuickAccessConfig, whose constructor dereferences
-	// ribbonBar(). Connecting it before that config is
-	// retargeted at the native quick-access toolbar would
-	// crash on click; leaving it unconnected is the honest
-	// state, recorded for integration.
+	// The customizeQuickAccess host hook is intentionally left
+	// unset: RobloxQuickAccessConfig no longer dereferences
+	// ribbonBar() on this backend (fenced in wave 11), so the
+	// dialog would open, but its accept path only updates the
+	// stored action collection -- nothing applies it to
+	// nativeToolBar()->quickAccessToolBar() or saves it
+	// (saveApplicationStates skips the quick-access save
+	// natively for the same reason). Opening a dialog whose
+	// changes silently do nothing would be a fake; instead
+	// NativeToolBar disables customizeQuickAccessAction and
+	// names it in warnings() until that retarget lands in the
+	// quick-access front, which then sets this hook.
 
 	m_pNativeToolBar->setRecentFiles(getRecentFiles());
 
