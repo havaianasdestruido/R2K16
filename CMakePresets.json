@@ -1,0 +1,84 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "RBX_BUILD_STUDIO": {
+          "type": "BOOL",
+          "value": "OFF"
+        },
+        "RBX_AUDIO_BACKEND": {
+          "type": "STRING",
+          "value": "openal"
+        },
+        "CMAKE_EXPORT_COMPILE_COMMANDS": {
+          "type": "BOOL",
+          "value": "ON"
+        }
+      },
+      "condition": {
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux",
+        "type": "equals"
+      },
+      "description": "Phase 3 base: native GCC toolchain, Unix Makefiles (the generator docs/linux-build.md already documents; Ninja stays available via -G in scripts/build-studio.sh), shared core only. RBX_BUILD_STUDIO stays OFF until the Phase 70 Qt decision lands as code; a preset that cannot configure on a current distro would be a fake. See docs/linux-presets.md.",
+      "displayName": "Linux (GCC, Make) — base, do not use directly",
+      "generator": "Unix Makefiles",
+      "hidden": true,
+      "name": "linux-base",
+      "toolchainFile": "${sourceDir}/cmake/Toolchains/linux.cmake"
+    },
+    {
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      },
+      "description": "Stability-first development build of the shared core. Gate in PHASES.md Phase 3: cmake --preset linux-debug configures.",
+      "displayName": "Linux Debug (GCC)",
+      "inherits": "linux-base",
+      "name": "linux-debug"
+    },
+    {
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      },
+      "description": "Optimised build with symbols kept, matching scripts/build-studio.sh, so a crash on a tester machine is still diagnosable. Linux priority is stability before performance (PHASES.md).",
+      "displayName": "Linux Release (GCC, RelWithDebInfo)",
+      "inherits": "linux-base",
+      "name": "linux-release"
+    },
+    {
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_MODULE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+      },
+      "description": "AddressSanitizer + UndefinedBehaviorSanitizer flags for the Phase 76 sanitizer work. The preset only wires the flags; no claim that the legacy codebase is sanitizer-clean yet.",
+      "displayName": "Linux ASan+UBSan (GCC, Debug)",
+      "inherits": "linux-base",
+      "name": "linux-asan"
+    }
+  ],
+  "buildPresets": [
+    {
+      "configurePreset": "linux-debug",
+      "name": "linux-debug"
+    },
+    {
+      "configurePreset": "linux-release",
+      "name": "linux-release"
+    },
+    {
+      "configurePreset": "linux-asan",
+      "name": "linux-asan"
+    }
+  ]
+}
