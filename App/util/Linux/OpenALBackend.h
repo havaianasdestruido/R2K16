@@ -29,17 +29,20 @@
 //     and parameter tuning, and applyReverb()/applyDistortion() fail
 //     loudly until then.
 //
-// Decoding is wired (wave 7): OpenAL plays PCM only, so
-// Buffer::decodeFile()/decodeMemory() run the system-libsndfile
-// decoder in AudioDecode.{h,cpp} (docs/linux-audio-decode.md) and
-// upload the result through loadPcm(). That is what
-// SoundBackend::System::createSoundFromMemory() and
-// createStreamFromFile() call, so asset loads now produce audible
-// sound instead of failing at the decode step. Decoding is
-// whole-file into memory, capped by AudioDecode::DecodeOptions::
-// maxPcmBytes (256 MiB); there is still no queued-buffer streaming
-// pump, so an over-cap file fails with that named as the cause
-// instead of being truncated or streamed. See docs/linux-audio.md.
+// Decoding is wired (wave 7) and streaming is real (wave 8):
+// OpenAL plays PCM only, so the system-libsndfile decoder in
+// AudioDecode.{h,cpp} (docs/linux-audio-decode.md) feeds it.
+// createSoundFromMemory() decodes whole-buffer through
+// Buffer::decodeMemory()/loadPcm(), capped by
+// AudioDecode::DecodeOptions::maxPcmBytes (256 MiB).
+// createStreamFromFile() no longer decodes whole-file under that
+// cap: each playing channel owns an AudioDecode::StreamReader and
+// a queue of OpenAL buffers refilled by the pump in
+// System::update(), so a file of any length streams in constant
+// memory, with manual loop wrap at EOF (AL_LOOPING does not loop
+// queued buffers), decoder seek, and position translated from the
+// queue offset. See docs/linux-audio.md for the semantics and the
+// limits that remain.
 //
 // Error model: every operation returns bool (or a queryable state) and
 // records a human-readable message in lastError() on failure. No
@@ -145,10 +148,11 @@ private:
     mutable std::string lastError_;
 };
 
-// One decoded sound in an OpenAL buffer (the FMOD::Sound analogue).
-// Whole-file decoding only: streaming long sounds would need a
-// queued-buffer pump that does not exist yet and is not faked here
-// (see the header comment for the decode cap that replaces it).
+// One decoded sound in an OpenAL buffer (the FMOD::Sound analogue
+// for the static/memory path). Streaming channels use several of
+// these as queue slots, refilled chunk by chunk; the asset-level
+// streaming state lives in OpenALBackend.cpp's SoundBackend layer,
+// not here.
 class Buffer
 {
 public:
