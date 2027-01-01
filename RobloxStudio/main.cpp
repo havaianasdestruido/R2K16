@@ -46,6 +46,19 @@
     #include "BreakpadCrashReporter.h"
 #endif
 
+#ifdef RBX_LINUX
+    // Phase 17 native crash reporter (docs/linux-crash-reporting.md).
+    // RBX_LINUX comes from the root CMake build, which is also the
+    // only build that compiles the reporter into Base and links the
+    // Studio executable against the roblox library carrying it; a
+    // standalone RobloxStudio configure therefore never references
+    // it. Windows/macOS never see this include.
+    #include "rbx/Linux/CrashReporterLinux.h"
+    #include <cerrno>
+    #include <cstdio>
+    #include <cstring>
+#endif
+
 #include "rbx/Profiler.h"
 
 LOGGROUP(RobloxWndInit)
@@ -201,6 +214,28 @@ public:
 
 int main(int argc, char *argv[])
 {
+#ifdef RBX_LINUX
+    // Install the crash reporter before anything else -- before
+    // QApplication exists -- so a startup crash (Qt platform plugin,
+    // settings, MainWindow construction) still leaves a trace at
+    // <xdg state>/RobloxStudio/crash.log, matching the application
+    // name set below. Guarded against double install (install()
+    // itself also refuses with EALREADY). Failure is not fatal:
+    // Studio is offline-first and must still open when the state
+    // directory is unwritable, so warn on stderr and continue
+    // without a reporter rather than refusing to start.
+    if (!RBX::Crash::Linux::isInstalled())
+    {
+        errno = 0;
+        if (!RBX::Crash::Linux::installForApp("RobloxStudio"))
+        {
+            std::fprintf(stderr,
+                "RobloxStudio: crash reporter not installed (%s); "
+                "continuing without it\n",
+                errno != 0 ? std::strerror(errno) : "unknown error");
+        }
+    }
+#endif
 #ifdef _WIN32
     // This was compiled with sse2.  If this is placed too late, there is a good
     // chance some float operation will occur.
@@ -302,5 +337,11 @@ int main(int argc, char *argv[])
 	}
 
 	RobloxApplicationManager::instance().unregisterApplication();
+#ifdef RBX_LINUX
+	// Last thing before exit, after teardown above: a crash during
+	// shutdown is still reported, and uninstall() is a no-op when
+	// install failed at startup.
+	RBX::Crash::Linux::uninstall();
+#endif
 	return retVal;
 }
