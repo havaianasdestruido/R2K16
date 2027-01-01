@@ -10,6 +10,9 @@
 #include "RobloxSettings.h"
 #include "RobloxStudioVerbs.h"
 #include "RobloxWebDoc.h"
+#ifdef RBX_LINUX
+#include "LinuxOpenUrl.h"
+#endif
 #include "UpdateUIManager.h"
 #include "RobloxServicesTools.h"
 
@@ -2102,8 +2105,25 @@ QStandardItem* RobloxGameExplorer::makeGroup(EntityCategory category)
 
 void RobloxGameExplorer::openAndFocusConfigureDoc(const std::string& url)
 {
+#ifdef RBX_LINUX
+	// getConfigureWebDoc() returns NULL on Linux and the
+	// RobloxWebDoc type does not exist there (no embedded web
+	// view, docs/linux-webview.md), so the configure page --
+	// a human-read web page, nothing is read back from it --
+	// opens in the system browser instead of dereferencing
+	// the NULL doc. A launch failure is named to the user,
+	// never a silent no-op.
+	std::string errorMessage;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(url, &errorMessage)
+			!= RBX::LinuxOpenUrl::Opened)
+	{
+		QMessageBox::warning(this, tr("Configure"),
+			QString::fromStdString(errorMessage));
+	}
+#else
 	RobloxWebDoc* webDoc = UpdateUIManager::Instance().getMainWindow().getConfigureWebDoc();
 	webDoc->open(&UpdateUIManager::Instance().getMainWindow(), QString::fromStdString(url));
+#endif
 }
 
 void RobloxGameExplorer::setGroupLoadingStatus(EntityCategory category)
