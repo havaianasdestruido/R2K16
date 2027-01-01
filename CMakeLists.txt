@@ -410,11 +410,16 @@ endif()
 # it is a configure error naming the supported path instead of a
 # silent no-op that looks like Studio was enabled. Windows/macOS keep
 # building Studio from RobloxStudio.vcxproj/.xcodeproj; Android has no
-# Studio. The Linux target requires a system Qt 4 and fails in
-# RobloxStudio/CMakeLists.txt when it is absent -- no Qt 5/6 is
-# substituted (Phase 70 decision, docs/linux-studio.md).
+# Studio. The Linux target requires a system Qt selected by
+# RBX_STUDIO_QT_MAJOR=4|6 (default 4; Qt 6 is the Phase 70 direction
+# and its web-view/ribbon sources are still being fenced) and fails
+# in RobloxStudio/CMakeLists.txt when that Qt is absent -- no other
+# Qt major is substituted (docs/linux-studio.md, docs/linux-qt6-plan.md).
+# The ribbon variant is selected separately, with the Studio target,
+# by RBX_STUDIO_RIBBON=native|qtitan (default native: plain Qt
+# toolbars; qtitan only for builds that provide QTitanRibbon).
 option(RBX_BUILD_STUDIO
-  "Build the Roblox Studio executable (Linux, system Qt 4; see docs/linux-studio.md)"
+  "Build the Roblox Studio executable (Linux, system Qt via RBX_STUDIO_QT_MAJOR=4|6, ribbon via RBX_STUDIO_RIBBON=native|qtitan; see docs/linux-studio.md)"
   OFF)
 if(RBX_BUILD_STUDIO)
   if(NOT RBX_LINUX)
