@@ -5,7 +5,10 @@
 # user-supplied proprietary alternative (no Linux binary ships in this
 # repo and the code pins FMOD 0x00010702); SDL_mixer was rejected for
 # positional audio / DSP reasons. This module only finds and exposes
-# the library; the backend itself lives in App/util/Linux/.
+# the library; the backend itself lives in App/util/Linux/, and since
+# wave 7 it decodes assets through system libsndfile (SndFile.cmake,
+# App/util/Linux/AudioDecode.{h,cpp}, docs/linux-audio.md) -- OpenAL
+# alone plays PCM and decodes nothing.
 #
 # Naming note: this file is OpenAL.cmake, included with
 # include(OpenAL) like the other cmake/Modules/<dep>.cmake wrappers.
@@ -64,7 +67,8 @@ if(_rbx_audio_backend STREQUAL "fmod")
   # repo ships no Linux FMOD binary. Selecting it without pointing at
   # a user-supplied SDK is a hard error rather than a silent no-audio
   # build. Even with an SDK path, the 1.07.02 pin in
-  # App/include/util/SoundService.h means a current FMOD 2.x SDK does
+  # App/util/SoundBackendFmod.cpp (moved out of the public
+  # SoundService.h in Phase 16) means a current FMOD 2.x SDK does
   # not compile against this code yet; that port is not done, so say
   # so instead of pretending the backend is wired.
   if(NOT RBX_FMOD_SDK_PATH)
