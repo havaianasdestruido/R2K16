@@ -152,12 +152,136 @@ library's dynamic symbols and an executable calling it fails to
 link; with the attribute it links, installs, and a deliberate
 `SIGSEGV` writes `<xdg state>/RobloxStudio/crash.log`.
 
+## Phase 58 — crash reporting in the client
+
+Phase 58: "Phase 17 reporting wired with user consent prompt and
+local-only default. Gate: forced crash produces a report the user
+can inspect before sending."
+
+There is no Linux client entry point to wire into yet, and this
+phase does not invent one: the Phase 50 `LinuxClient` shell does not
+exist in the tree, `WindowsClient/main.cpp` is a Win32 `_tWinMain`
+that no Linux configure compiles, and `RCCService/RCCService.cpp` is
+a Windows service (its Linux daemon is Phase 67, and it is not the
+client). A guarded call in either file would be dead code
+pretending to be wiring, and clients are deprioritised without
+breaking any of them, so both files are untouched.
+
+What landed instead is the real, compiled half of the wiring:
+
+- `ClientShared/Linux/ClientCrashReporterLinux.h` + `.cpp` — the
+  client entry-point helper. `installClientCrashReporter()` honours
+  consent (below), guards against double install, and calls
+  `installForApp("RobloxPlayer")` (log at
+  `<xdg state>/RobloxPlayer/crash.log`; the name matches the macOS
+  client's `com.roblox.RobloxPlayer` identity the way
+  `RobloxStudio` matches Studio's).
+  `uninstallClientCrashReporter()` is its before-exit counterpart,
+  and `clientCrashReportPath()` gives the shell the path to show
+  the user. Install is non-fatal by contract: the return status
+  (`Installed` / `AlreadyInstalled` / `Disabled` / `Failed` with
+  `errno`) is for logging, never a startup gate — an unwritable
+  state directory or an opt-out must not stop the offline client
+  from opening, mirroring the Studio wiring above.
+- `ClientShared/CMakeLists.txt` compiles the helper into the
+  `ClientShared` OBJECT library on `RBX_LINUX` only, next to
+  `SDLGameController.cpp`, so it rides the existing
+  `$<TARGET_OBJECTS:ClientShared>` append into the `roblox` shared
+  library (root comment updated to match). Its Base dependencies
+  (`CrashReporterLinux`, `SettingsLinux`, `XdgPathsLinux`) already
+  reach that link through Base; no new link input, and other
+  platforms gain no target, source or define. The helper's entry
+  points carry `__attribute__((visibility("default")))` for the
+  same `-fvisibility=hidden` reason as the reporter's own: the
+  future client executable reaches them through `libroblox.so`.
+
+Consent model — local-only default, and nothing is ever sent:
+
+- There is no upload path in this code at all, so there is nothing
+  to consent to sending. "Inspect before sending" holds
+  structurally: the report is a plain-text, owner-only (0600) file
+  on the user's disk, and sharing it is the user's own act. An
+  uploader added later needs its own consent decision and must not
+  treat this default as permission to send; the consent enum
+  deliberately has no "upload" value to inherit.
+- The user can turn even the local report off. The choice persists
+  via the Phase 23 settings store at
+  `<xdg config>/RobloxPlayer/crash-reporting.settings`
+  (`crashReportingConsent=local-only|off`), written through
+  `setCrashReportingConsent()` — the call the Phase 50 shell's
+  consent prompt makes. The prompt UI itself belongs to that shell
+  and is not faked here; until it exists, the default applies and
+  the settings file is hand-editable plain text.
+- `RBX_CRASH_REPORTING=off|local-only` overrides the persisted
+  choice for one run (support escape hatch); an unrecognised value
+  is ignored. A settings file that exists but is unreadable,
+  malformed, or holds an unrecognised value fails closed to `off`:
+  a broken consent record must not silently re-enable reporting
+  the user may have turned off. A missing file is the local-only
+  default.
+
+The exact future wiring, for whoever lands the Phase 50 shell —
+first thing in its `main()`, before SDL/window/DataModel startup,
+and last thing before exit (the shell target links `roblox`, like
+`RobloxStudio` does, and adds `ClientShared/Linux` to its include
+path or includes the header by relative path):
+
+```cpp
+#ifdef RBX_LINUX
+#include "ClientCrashReporterLinux.h"
+#endif
+// ...
+int main(int argc, char* argv[])
+{
+#ifdef RBX_LINUX
+    // Non-fatal: log the status if wanted, never gate startup on it.
+    RBX::Client::Linux::installClientCrashReporter();
+#endif
+    // ... shell startup, main loop ...
+#ifdef RBX_LINUX
+    RBX::Client::Linux::uninstallClientCrashReporter();
+#endif
+    return exitCode;
+}
+```
+
+Gate status: proven in a sandbox harness compiling the real helper
+plus the real `CrashReporterLinux.cpp` / `XdgPaths.cpp` /
+`Settings.cpp` / `SystemUtil.cpp` into a shared library with
+`-fvisibility=hidden` (`g++ -std=gnu++11 -Wall -Wextra -Werror`),
+with a separate executable linking only the exported helper
+symbols (`nm -D` shows all five). API checks passed 15/15: default
+consent is local-only, report path resolves under `RobloxPlayer`
+without creating anything, install creates `crash.log` mode 0600,
+double install is guarded, persisted `off` disables install, the
+environment override beats the persisted choice in both
+directions, a bogus environment value is ignored, and persisting
+back to `local-only` round-trips. The forced-crash gate: with the
+default consent a deliberate `SIGSEGV` after
+`installClientCrashReporter()` died by the signal (exit 139) and
+left a readable `RBX Linux crash: signal 11` report with frames at
+`<xdg state>/RobloxPlayer/crash.log`; with consent `off` (env) and
+with a malformed consent record, the same crash left no report
+file at all. A mini-CMake configure of the real
+`ClientShared/CMakeLists.txt` (App/SDL2 modules stubbed in the
+harness only) put `ClientCrashReporterLinux.cpp.o` in the
+`ClientShared` OBJECT library.
+
+Build pending: no full-repo configure/build has run (the
+`linux.yml` CI workflow is not in place yet), so the helper riding
+the `ClientShared` OBJECT library into `libroblox.so` is proven by
+diff, mini-CMake and the sandbox shared-library link above, not by
+a repo build. The end-to-end client gate additionally waits on the
+Phase 50 shell existing to make the two calls.
+
 ## Not done here (named follow-ups)
 
-- The client shell still does not install the reporter; that is
-  Phase 58 ("crash reporting in the client"). Studio installs it
-  (above); the client gets the same two guarded calls in its own
-  entry point when that phase runs.
+- The Phase 50 LinuxClient shell itself, its consent prompt UI,
+  and the two guarded calls in its `main()` (exact snippet above).
+  Until then no client process installs the reporter; Studio does.
+- RCCService crash reporting belongs with its Phase 67 Linux
+  daemon, using the same `installForApp` seam under its own app
+  name; the Windows service entry point is untouched.
 - `Network/CrashReporter.cpp` is still Win32-only (audit 6.1); its
   upload behaviour is not ported and, per the no-upload decision
   above, should not be without a separate privacy decision.
