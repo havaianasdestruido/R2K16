@@ -17,6 +17,12 @@
 # option); that case is probed at runtime by
 # AudioDecode::libsndfileSupportsMp3() and reported per file.
 #
+# Live caller (wave 7): OpenALBackend::Buffer::decodeFile()/
+# decodeMemory() call AudioDecode on every asset load, so this
+# dependency is on the audible path, not a nucleus waiting for
+# wiring; createStreamFromFile decodes whole-file under the
+# 256 MiB PCM cap (no streaming pump yet). See docs/linux-audio.md.
+#
 # Naming note, same as OpenAL.cmake: this file is SndFile.cmake,
 # included with include(SndFile) like the other cmake/Modules/<dep>.cmake
 # wrappers. find_package(SndFile) below resolves to libsndfile's own
@@ -34,9 +40,9 @@
 # Include order: include(OpenAL) first, then include(SndFile). When the
 # OpenAL backend is not selected (RBX_AUDIO_BACKEND=none/fmod) there is
 # nothing to decode for, so this module searches for nothing and leaves
-# the outputs empty -- a silent build must not gain a decoder dependency
-# it never calls. Non-Linux platforms: no-op, nothing searched, FMOD
-# keeps decoding exactly as before.
+# the outputs empty -- a silent (or FMOD-decoding) build must not gain
+# a decoder dependency it never calls. Non-Linux platforms: no-op,
+# nothing searched, FMOD keeps decoding exactly as before.
 
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(RBX_SNDFILE_LINK_LIBRARIES "")
