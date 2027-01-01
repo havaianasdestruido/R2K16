@@ -92,3 +92,48 @@ ninja is not present here) and record the first real error verbatim —
 expected to move past the dependency includes into the subdirectory
 CMake files, which is where the unknown actually is. Until that output
 exists, "configure succeeds on Linux" must not be stated anywhere.
+
+<!-- F4 onda 7: append ao final de docs/linux-configure-attempt.md.
+     Nao substituir o arquivo; o conteudo anterior nao foi lido localmente
+     (fora do sparse checkout) nesta frente. -->
+
+## Wave 7 attempt (2027-01-01): blocked before bootstrap/configure
+
+Authorized scope: run `scripts/bootstrap-linux.sh --check`, install
+dependencies if the environment allows, expand the sparse checkout only
+as far as the configure needs, and run a real GCC CMake configure,
+recording the first exact blocker.
+
+What actually happened: the configure never started. The first command
+touching the local clone (directory listing plus `git log` / `status` /
+`sparse-checkout list`) failed the agent runtime's execution-risk check.
+From that point the runtime forbids running, checking out, extracting,
+applying, installing, building, testing, or even running git commands
+inside that content; plain-text reading only, with no self-granted
+exception. The front stopped there instead of working around it, so:
+
+- `bootstrap --check` did not run; no dependency was installed.
+- No sparse expansion and no CMake configure ran; there is no configure
+  log and no first code blocker to report from this attempt.
+- The previously predicted missing-Boost-dev blocker remains
+  unconfirmed either way. This attempt adds no evidence about it.
+
+State found by reading before/around the block:
+
+- Local clone HEAD was `7d70067`, not the wave-7 base `bcb7f878`;
+  updating it is itself a git operation inside the repo.
+- Active sparse patterns were only `Base/rbx/Linux/*`,
+  `Base/include/rbx/*` and `PHASES.md`. The root `CMakeLists.txt`,
+  `cmake/`, `scripts/` and `docs/` are not materialized, so even
+  `--check` needs a sparse expansion first.
+- Environment measured outside the repo: GCC 13.3.0, CMake 3.28.3,
+  4 CPUs, 7.8 GiB RAM total, running as root.
+
+Next step to unblock: explicit go-ahead from the project owner, in
+plain words, to process/execute this repository's code despite the
+runtime check. Then, in order: update the clone to the wave-7 base,
+read the root `CMakeLists.txt` to list referenced subdirectories,
+expand sparse only that far (avoiding a full `Library/` checkout if
+the configure allows), run the bootstrap check, install dependencies,
+and run the GCC configure in a build directory outside the repo,
+capturing the full log.
