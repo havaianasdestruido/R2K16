@@ -69,7 +69,8 @@ unsigned int affinityCpuCount()
 // affinity cap already makes with hyperthreads.
 //
 // "No ceiling" is 0 and is the answer for every non-quota case:
-// cpu.max = "max ...", a missing/unreadable/malformed file, or no
+// cpu.max = "max ..." (v2), cpu.cfs_quota_us = -1 (v1), a
+// missing/unreadable/malformed file, or no
 // cgroup entry at all. A machine without a quota therefore gets
 // exactly the Phase 22 result; nothing is ever invented from a
 // failed read. The quota only ever caps the count, it never raises
@@ -296,10 +297,102 @@ unsigned int cgroupV2QuotaCap(const std::string& procCgroupPath,
     return 0;
 }
 
+// Ceiling from one cgroup v1 directory's cpu.cfs_quota_us /
+// cpu.cfs_period_us pair, or 0 for no ceiling at this level: quota
+// -1 (the v1 spelling of unlimited), a missing file, or anything
+// malformed. Both files must parse; a quota without its period is
+// not a number anyone may guess at.
+unsigned int cfsQuotaCap(const std::string& dir)
+{
+    std::string quotaText;
+    std::string periodText;
+    if (!readSmallFile(dir + "/cpu.cfs_quota_us", quotaText) ||
+        !readSmallFile(dir + "/cpu.cfs_period_us", periodText))
+        return 0;
+    const std::vector<std::string> quotaTokens = splitWhitespace(quotaText);
+    const std::vector<std::string> periodTokens = splitWhitespace(periodText);
+    if (quotaTokens.size() != 1 || periodTokens.size() != 1 ||
+        quotaTokens[0] == "-1")
+        return 0;
+    unsigned long long quota = 0;
+    unsigned long long period = 0;
+    if (!parseUnsigned(quotaTokens[0], quota) || quota == 0 ||
+        !parseUnsigned(periodTokens[0], period) || period == 0)
+        return 0;
+    return quotaToCpuCap(quota, period);
+}
+
+bool controllersContainCpu(const std::string& controllers)
+{
+    size_t start = 0;
+    while (start <= controllers.size())
+    {
+        const size_t comma = controllers.find(',', start);
+        const size_t end = comma == std::string::npos ? controllers.size() : comma;
+        if (controllers.compare(start, end - start, "cpu") == 0)
+            return true;
+        if (comma == std::string::npos)
+            break;
+        start = comma + 1;
+    }
+    return false;
+}
+
+// Cgroup v1 ceiling for this process, or 0 for none. The cpu
+// controller's line of /proc/self/cgroup ("<id>:cpu[,cpuacct]:/path")
+// gives the path; the hierarchy is mounted at /sys/fs/cgroup/cpu or,
+// on systems that co-mount the accounting controller,
+// /sys/fs/cgroup/cpu,cpuacct, so both bases are tried (the absent
+// one, or a symlink to the other, yields the same or no ceiling).
+// Ancestors are walked exactly as for v2: a parent quota throttles
+// the whole subtree. Paths are parameters for fixture testing.
+unsigned int cgroupV1QuotaCap(const std::string& procCgroupPath,
+                              const std::string& sysfsRoot)
+{
+    std::string text;
+    if (!readSmallFile(procCgroupPath, text))
+        return 0;
+    const std::vector<std::string> lines = splitLines(text);
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        std::string hierarchy;
+        std::string controllers;
+        std::string path;
+        if (!parseCgroupLine(lines[i], hierarchy, controllers, path) ||
+            hierarchy == "0" || !controllersContainCpu(controllers))
+            continue;
+        unsigned int cap = 0;
+        const std::string bases[2] = { sysfsRoot + "/cpu",
+                                       sysfsRoot + "/cpu,cpuacct" };
+        for (int b = 0; b < 2; ++b)
+        {
+            const std::vector<std::string> dirs = ancestorDirs(bases[b], path);
+            for (size_t d = 0; d < dirs.size(); ++d)
+            {
+                const unsigned int level = cfsQuotaCap(dirs[d]);
+                if (level > 0 && (cap == 0 || level < cap))
+                    cap = level;
+            }
+        }
+        return cap;
+    }
+    return 0;
+}
+
+// Effective quota ceiling across both hierarchies. On a hybrid
+// system v1 and v2 quotas throttle independently, so the binding
+// ceiling is the smaller of the two; on a pure system the absent
+// hierarchy contributes 0 (no ceiling) and changes nothing.
 unsigned int cgroupQuotaCpuCap(const std::string& procCgroupPath,
                                const std::string& sysfsRoot)
 {
-    return cgroupV2QuotaCap(procCgroupPath, sysfsRoot);
+    const unsigned int v2 = cgroupV2QuotaCap(procCgroupPath, sysfsRoot);
+    const unsigned int v1 = cgroupV1QuotaCap(procCgroupPath, sysfsRoot);
+    if (v2 == 0)
+        return v1;
+    if (v1 == 0)
+        return v2;
+    return v1 < v2 ? v1 : v2;
 }
 
 
