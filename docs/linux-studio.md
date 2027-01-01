@@ -1,14 +1,14 @@
-# Roblox Studio build audit (wave 6, at `linux-main` 8491c918)
+# Roblox Studio build audit (wave 6 at `8491c918`, root wiring wave 7 at `bcb7f878`)
 
-> **Status: audit + guarded CMake target only. Studio does not build on
-> Linux yet, and nothing here claims otherwise.** No Qt bump is made or
-> implied: the Phase 70 Qt decision in `PHASES.md` is still open, and
-> this document deliberately keeps Qt 4 as the only supported major
-> until that decision is taken.
+> **Status: audit + guarded CMake target, now wired into the root
+> build. Studio does not build on Linux yet, and nothing here claims
+> otherwise.** No Qt bump is made or implied: the Phase 70 Qt decision
+> in `PHASES.md` is still open, and this document deliberately keeps
+> Qt 4 as the only supported major until that decision is taken.
 
 Studio is the heart of the project (offline Windows/macOS/Linux, see
-`PHASES.md`), so this audit records exactly how it builds today before
-any Linux target is wired into the root build.
+`PHASES.md`), so this audit records exactly how it builds today and how the
+guarded Linux target is wired into the root build.
 
 ## How Studio builds today
 
@@ -62,11 +62,14 @@ any Linux target is wired into the root build.
 - Defines mirror Windows (`RBX_STUDIO_BUILD`, `QT_ROBLOX_STUDIO`,
   `QT_NO_KEYWORDS`, `MACONLY_ADVANCED_DOCK_WIDGETS`).
 
-### Linux: nothing, until now
+### Linux: nothing, until waves 6-7
 
 - The root `CMakeLists.txt` builds one product, the `roblox` shared
-  library from OBJECT libraries; there is no Studio (or client/RCC)
-  executable target and no `add_subdirectory(RobloxStudio)`.
+  library from OBJECT libraries; there is no client/RCC executable
+  target. Wave 6 added the guarded Studio target in
+  `RobloxStudio/CMakeLists.txt` and wave 7 wired it into the root
+  (below); with the option off the root build is exactly that one
+  product, as before.
 - `RobloxStudio/` itself is 238 top-level entries (107 headers,
   98 sources, 7 `.ui`, 1 `.qrc`, the two IDE projects, `images/`,
   `fonts/`, `content/`, `mac/`, `filewatcher/`, `Tests/`); with
@@ -80,7 +83,7 @@ any Linux target is wired into the root build.
   per the current priorities it is **not** taken here — no big Qt
   bump rides along with a build-system audit.
 
-## What this wave adds
+## What wave 6 added and wave 7 wired
 
 `RobloxStudio/CMakeLists.txt`: a Linux-only, opt-in
 (`RBX_BUILD_STUDIO=OFF` by default) `RobloxStudio` executable target
@@ -105,12 +108,20 @@ that
   explicit cache path (`RBX_STUDIO_QTITANRIBBON_LIBRARY`) that warns
   when unset instead of pretending the ribbon linked.
 
-It is **not** wired into the root `CMakeLists.txt` yet: that file is
-outside this front's ownership, and adding
-`add_subdirectory(RobloxStudio)` after the `roblox` target (guarded
-by `RBX_LINUX`) is the one-line follow-up for the root owner. Until
-then the target can be configured standalone for syntax checking,
-but a real Studio link needs the root build's OBJECT libraries.
+Wave 7 wired it into the root `CMakeLists.txt`, after the `roblox`
+target (which the Studio target links): the root declares
+`RBX_BUILD_STUDIO` (OFF by default) so the guard is visible on every
+platform, and only an explicit `-DRBX_BUILD_STUDIO=ON` on desktop
+Linux (`RBX_LINUX`) runs `add_subdirectory(RobloxStudio)`. OFF adds
+no target, define or link input on any platform -- the only trace is
+the option's cache entry -- so existing Windows/macOS/Android/Linux
+configures are unchanged. ON outside desktop Linux is a root-level
+configure error naming the IDE projects (Windows/macOS) instead of a
+silent no-op; ON on Linux without a system Qt 4 fails inside
+`RobloxStudio/CMakeLists.txt` with the Phase 70 message above. The
+target can still be configured standalone for syntax checking, but a
+real Studio link needs the root build's OBJECT libraries, i.e. the
+root configure with the option ON.
 
 ## SoundBackend in the IDE projects
 
@@ -130,11 +141,14 @@ SoundBackend entries of their own.
 
 ## Still pending (declared, not done)
 
-- Root `add_subdirectory(RobloxStudio)` wiring (root owner).
-- A real Linux Studio configure/compile: needs a Qt 4 install this
-  environment does not have (only Qt 6 is present, and using it
-  would be the Phase 70 bump). Verified instead with a throwaway
-  mini-CMake project replicating the guard/option/Qt4-missing
-  paths; see the commit message.
+- A real Linux Studio configure/compile from the root: needs a Qt 4
+  install this environment does not have (only Qt 6 is present, and
+  using it would be the Phase 70 bump), so `-DRBX_BUILD_STUDIO=ON`
+  currently stops at the Qt 4 check by design. The guard paths
+  (OFF on Linux, ON without Qt 4, ON/OFF with a simulated Darwin
+  system name) are verified with a throwaway mini-CMake project
+  using the real root block and the real `RobloxStudio/CMakeLists.txt`;
+  see the commit message. A full repo build is still pending and is
+  not claimed.
 - Phase 70 Qt decision, QTitanRibbon on Linux, `SharedLauncher`
   and other `Win/`-only Studio dependencies, packaging (Phase 81).
