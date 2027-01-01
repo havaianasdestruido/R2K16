@@ -2652,11 +2652,20 @@ void OpenToolBoxWithOptionsVerb::doIt(RBX::IDataState* dataState)
 		RobloxMainWindow& rbxMainWindow = UpdateUIManager::Instance().getMainWindow();
 		if (NameValueStoreManager::singleton().getValue("openToolBoxWithOptions", "requiresauthentication").toBool() && !RobloxUser::singleton().getUserId())
 		{
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+			// No Start Page browser document on Linux
+			// (getOrCreateDoc(BROWSER) returns NULL,
+			// docs/linux-webview.md): do not check the Start Page
+			// toggle over a doc that cannot exist, and explain
+			// the unavailable login instead of opening nothing.
+			StudioUtilities::showStartPageLoginUnavailableOnLinux();
+#else
 			QMessageBox::information(&rbxMainWindow, "Log in required", "You must log in to perform this action!", QDialogButtonBox::Ok);
 			if (!rbxMainWindow.actionStartPage->isChecked())
 				rbxMainWindow.actionStartPage->setChecked(true);
 
 			rbxMainWindow.openStartPage(true, "showlogin=True");
+#endif
 			return;
 		}
 
