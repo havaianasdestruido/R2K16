@@ -589,7 +589,23 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 		UpdateUIManager::Instance().init(this);
 		
 		RobloxScriptDoc::init(*this);
-		
+
+		// Ribbon layout is built here, in the constructor, and
+		// that ordering is load-bearing for the plugin host:
+		// RobloxPluginHost::init() adopts the Terrain/Transform
+		// groups from the pages this builds (NativeToolBar page
+		// toolbars on the native backend, ribbon pages on
+		// qtitan/IDE), and its caller is
+		// RobloxIDEDoc::openStream(), which cannot run before
+		// this point -- the earliest document open is
+		// handleCommandLineOptions() at the end of this
+		// constructor, and every later open goes through the
+		// finished window. So the pages always exist (or, in
+		// the classic layout, init() adopts nothing, as
+		// before) when init() runs; do not move document
+		// opening above this block. A failed native build
+		// throws out of the constructor instead of leaving a
+		// half-built toolbar for init() to adopt from.
 		if (isRibbonStyle())
 		{
 #ifdef RBX_STUDIO_RIBBON_NATIVE
@@ -1338,12 +1354,10 @@ void RobloxMainWindow::setupNativeToolBar()
 	{
 		// Same contract as setupRibbonBar throwing on an
 		// unreadable or unparseable layout file, with the
-		// parser's line/column kept in the message. Note the
-		// shipped RobloxStudioRibbon.xml still has the
-		// duplicated tooltip attribute on addWatchAction
-		// (line 406) that QDomDocument rejects; that one-line
-		// XML fix is outside this file and blocks the native
-		// layout until it lands.
+		// parser's line/column kept in the message. (The
+		// duplicated tooltip attribute on addWatchAction that
+		// QDomDocument once rejected whole-file was fixed in
+		// the shipped XML in wave 11.)
 		throw RBX::runtime_error("Failed to build native toolbar from %s: %s",
 			qPrintable(xmlFilePath), qPrintable(error));
 	}
