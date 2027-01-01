@@ -22,6 +22,7 @@ list(APPEND SOURCES Win/CookiesEngine.cpp)
 list(APPEND SOURCES RobloxServicesTools.cpp)
 list(APPEND SOURCES CountersClient.cpp)
 list(APPEND SOURCES Mobile/CookiesEngine.cpp)
+list(APPEND SOURCES Linux/CookiesEngine.cpp)
 list(APPEND SOURCES DataModelSerialize.cpp)
 list(APPEND SOURCES StringConv.cpp)
 list(APPEND SOURCES DataModelEmptySerialize.cpp)
@@ -41,7 +42,17 @@ add_custom_target(ClientShared_unbuilt SOURCES ${SOURCES} ${HEADERS})
 # (DataModelSerialize.cpp/RobloxServicesTools.cpp via App,
 # Mobile/CookiesEngine.cpp via Base), so compiling the whole list would
 # duplicate symbols. Linux therefore gets a narrow OBJECT library with
-# only the gamepad source. Other platforms are untouched.
+# only the gamepad source and the Linux CookiesEngine (Phase 55 file
+# step: XDG owner-only storage replacing the Mobile stub, whose every
+# operation silently returned empty/-1). Other platforms are untouched.
+#
+# WARNING, duplicate symbols: Base/CMakeLists.txt still compiles
+# ../ClientShared/Mobile/CookiesEngine.cpp, so the ClientShared OBJECT
+# library must NOT be linked into the final `roblox` library until Base
+# switches that line to ../ClientShared/Linux/CookiesEngine.cpp on
+# RBX_LINUX in the same change. Until then this target is compile-check
+# only for both sources. CookiesEngine's convert_s2w/convert_w2s come
+# from ClientShared/format_string.cpp, already compiled via Base.
 #
 # The objects are not linked into the final `roblox` library yet: that
 # wiring lives in the root CMakeLists.txt (RBX_OBJECT_LIBRARIES) together
@@ -50,7 +61,7 @@ add_custom_target(ClientShared_unbuilt SOURCES ${SOURCES} ${HEADERS})
 #     list(APPEND RBX_OBJECT_LIBRARIES $<TARGET_OBJECTS:ClientShared>)
 #   endif()
 # Until then this target still compiles as part of the default build, so
-# the source is at least compile-checked on Linux.
+# the sources are at least compile-checked on Linux.
 if(RBX_LINUX)
   # App/include + Base/include: SDLGameController.cpp includes stdafx.h,
   # util/KeyCode.h and v8datamodel/*.h. Same pattern Network uses.
@@ -60,5 +71,5 @@ if(RBX_LINUX)
   # keeps this directory's requirement explicit.
   include(SDL2)
 
-  add_library(ClientShared OBJECT SDLGameController.cpp SDLGameController.h)
+  add_library(ClientShared OBJECT SDLGameController.cpp SDLGameController.h Linux/CookiesEngine.cpp CookiesEngine.h)
 endif()
