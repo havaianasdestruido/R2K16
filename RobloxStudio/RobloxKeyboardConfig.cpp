@@ -4,6 +4,8 @@
  */
 
 #include "stdafx.h"
+
+#include <algorithm>
 #include "RobloxKeyboardConfig.h"
 
 #include <QDialogButtonBox>
@@ -266,7 +268,7 @@ int ShortcutsModel::columnCount(const QModelIndex& /*parent*/) const
 void ShortcutsModel::sort(int column, Qt::SortOrder order)
 {
     ShortcutComparator comparator(column, order, *this);
-    qSort(m_sortOrder.begin(), m_sortOrder.end(), comparator);
+    std::sort(m_sortOrder.begin(), m_sortOrder.end(), comparator);
     Q_EMIT(layoutChanged());
 }
 

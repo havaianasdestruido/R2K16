@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxQuickAccessConfig.h"
 
 #include <QDialogButtonBox>
@@ -148,7 +149,7 @@ BaseListWidget::BaseListWidget(QWidget* parent)
 	setSelectionMode(QAbstractItemView::SingleSelection);
 
 	header()->setVisible(false);
-	header()->setResizeMode(QHeaderView::ResizeToContents);
+	rbxSetHeaderResizeMode(header(), QHeaderView::ResizeToContents);
 	header()->setStretchLastSection(true);
 
 	setItemDelegate(new ActionItemDelegate(this));
@@ -193,7 +194,7 @@ ActionItem* BaseListWidget::getItem(QAction* action)
 
 void BaseListWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-	QStyleOptionViewItemV4 opt = option;
+	RBXStyleOptionViewItem opt = option;
 
 	QTreeWidgetItem *pItem = itemFromIndex(index);
 	if (!pItem)

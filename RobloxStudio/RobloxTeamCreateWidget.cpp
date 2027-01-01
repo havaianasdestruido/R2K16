@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxTeamCreateWidget.h"
 
 #include <QMouseEvent>
@@ -74,7 +75,7 @@ private:
 	{
 		painter->save();
 
-		QStyleOptionViewItemV4 optionV4 = option;
+		RBXStyleOptionViewItem optionV4 = option;
 		initStyleOption(&optionV4, index);
 
 		// DecorationStyle - 0 (circular avatar, selectable)
@@ -151,7 +152,7 @@ private:
 	{
 		QListView* pListWidget(static_cast<QListView*>(parent()));
 
-		QStyleOptionViewItemV4 optionV4 = option;
+		RBXStyleOptionViewItem optionV4 = option;
 		initStyleOption(&optionV4, index);
 		optionV4.text = "";
 		pListWidget->style()->drawControl(QStyle::CE_ItemViewItem, &option, painter, pListWidget);

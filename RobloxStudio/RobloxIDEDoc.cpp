@@ -2116,7 +2116,7 @@ void RobloxIDEDoc::preProcessVerb(const QStringList &tokens)
 	//if it is a color changes, get the last three tokens, which will be the rgb value respectily. check the name of the color actions for detail.
 	if (tokens[0] == "actionFillColor")
 	{	
-		QByteArray ba = tokens[tokens.length()-1].toAscii();
+		QByteArray ba = tokens[tokens.length()-1].toLatin1();
 		const char *c_str = ba.data();
 
 		RBX::FillTool::color.set(RBX::BrickColor::parse(c_str));

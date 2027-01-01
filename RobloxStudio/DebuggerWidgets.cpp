@@ -4,12 +4,12 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 
 // Qt Headers
 #include <QDockWidget>
 #include <QToolButton>
 #include <QStyledItemDelegate>
-#include <QStyleOptionViewItemV4>
 #include <QDesktopWidget>
 #include <QScrollBar>
 #include <QMouseEvent>
@@ -404,7 +404,7 @@ CallStackTreeWidget::CallStackTreeWidget(QWidget* pParent)
 	headerLabels<<" "<<"Frame"<<"What"<<"Function Name"<<"Line No."<<"Source"<<"Function Explanation";
 	setHeaderLabels(headerLabels);
 
-	header()->setResizeMode(0,QHeaderView::Interactive);
+	rbxSetHeaderResizeMode(header(), 0, QHeaderView::Interactive);
 	header()->setStretchLastSection(true);
 }
 
@@ -716,7 +716,7 @@ BreakpointsTreeWidget::BreakpointsTreeWidget(QWidget* pParent)
 	headerLabels<<"Enabled"<<"Line"<<"Script Name"<<"Source Line";//<<"Condition";
 	setHeaderLabels(headerLabels);
 
-	header()->setResizeMode(0,QHeaderView::Interactive);
+	rbxSetHeaderResizeMode(header(), 0, QHeaderView::Interactive);
 	header()->setStretchLastSection(true);
 
 	//setItemDelegateForColumn(3, new QStyledItemDelegate(this));
@@ -1332,8 +1332,8 @@ WatchTreeWidget::WatchTreeWidget(QWidget *pParent)
 	headerLabels<<"Expression"<<"Value"<<"Script Name";
 	setHeaderLabels(headerLabels);
 
-	header()->setResizeMode(0,QHeaderView::Interactive);
-	header()->setResizeMode(1,QHeaderView::Interactive);
+	rbxSetHeaderResizeMode(header(), 0, QHeaderView::Interactive);
+	rbxSetHeaderResizeMode(header(), 1, QHeaderView::Interactive);
 	header()->setStretchLastSection(true);
 	header()->resizeSection(1, 200);
 
@@ -1598,7 +1598,7 @@ void WatchTreeWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &opt
 {
 	// For Ribbon, it get's difficult to differentiate between enabled and disabled items, make the colors darker/lighter
 	bool isRibbon = UpdateUIManager::Instance().getMainWindow().isRibbonStyle();
-	QStyleOptionViewItemV4 opt = option;
+	RBXStyleOptionViewItem opt = option;
 	WatchItem *pItem = static_cast<WatchItem*>(itemFromIndex(index));
 	if (pItem && !pItem->isInvalid())
 	{

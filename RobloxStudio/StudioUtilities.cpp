@@ -515,7 +515,7 @@ namespace StudioUtilities
 		if (!pDataModel)
 			throw std::runtime_error("Can't insert at this time");
 
-		QByteArray ba = fileName.toAscii();
+		QByteArray ba = fileName.toLatin1();
 		const char *c_str = ba.constData();
 		
 		std::ifstream stream(c_str, std::ios_base::in | std::ios_base::binary);
@@ -613,7 +613,7 @@ namespace StudioUtilities
 
 		// read and set code from file into script instance
 		QTextStream in(&file);
-		pScriptInstance->setEmbeddedCode(RBX::ProtectedString::fromTrustedSource(in.readAll().toAscii().data()));
+		pScriptInstance->setEmbeddedCode(RBX::ProtectedString::fromTrustedSource(in.readAll().toLatin1().data()));
 
 		// set appropriate parent
 		RBX::Selection* pSelection = RBX::ServiceProvider::create<RBX::Selection>(spWorkspace.get());

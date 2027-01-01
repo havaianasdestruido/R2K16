@@ -4,12 +4,13 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxReportView.h"
 
 // Qt Headers
 #include <QPainter>
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
     #define CATEGORY_ITEM_PADDING	7
     #define CATEGORY_ITEM_INDENT	24
 #else
@@ -127,7 +128,14 @@ void RobloxReportView::drawBranches(QPainter * painter, const QRect & rect, cons
 	{
 		QRect primitive(rect.left(), rect.top(), indentation()+CATEGORY_ITEM_INDENT, rect.height()+CATEGORY_ITEM_PADDING);
 
-		QStyleOptionViewItemV4 opt = viewOptions();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+	// QAbstractItemView::viewOptions() was removed in Qt 6;
+	// initViewItemOption() fills the same option in place.
+	RBXStyleOptionViewItem opt;
+	initViewItemOption(&opt);
+#else
+	RBXStyleOptionViewItem opt = viewOptions();
+#endif
 		QStyle::State extraFlags = QStyle::State_None;
 		if (isEnabled())
 			extraFlags |= QStyle::State_Enabled;
@@ -139,7 +147,7 @@ void RobloxReportView::drawBranches(QPainter * painter, const QRect & rect, cons
 
 		if(alternatingRowColors())
 		{
-			opt.features |= QStyleOptionViewItemV4::Alternate;
+			opt.features |= RBXStyleOptionViewItem::Alternate;
 		}
 
 		if(selectionModel()->isSelected(index))

@@ -78,7 +78,13 @@
 
 // Qt Headers
 #include <QtCore>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+// QtGui split into Gui + Widgets in Qt 5/6; the umbrella header
+// for the widget classes this PCH block wants is QtWidgets.
+#include <QtWidgets>
+#else
 #include <QtGui>
+#endif
 #include <QtXml>
 #include <QtDebug>
 

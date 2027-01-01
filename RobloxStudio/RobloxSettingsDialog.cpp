@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxSettingsDialog.h"
 
 // Qt Headers
@@ -40,7 +41,7 @@ RobloxSettingsDialog::RobloxSettingsDialog(QWidget* parent)
 	QStringList headerLabels("Names");
 	m_SettingsTypesTable->setHorizontalHeaderLabels(headerLabels);
 	m_SettingsTypesTable->verticalHeader()->hide();
-	m_SettingsTypesTable->horizontalHeader()->setResizeMode(QHeaderView::Stretch);
+	rbxSetHeaderResizeMode(m_SettingsTypesTable->horizontalHeader(), QHeaderView::Stretch);
 	m_SettingsTypesTable->horizontalHeader()->setClickable(true);
 	m_SettingsTypesTable->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft);
 	m_SettingsTypesTable->setEditTriggers(QAbstractItemView::NoEditTriggers);

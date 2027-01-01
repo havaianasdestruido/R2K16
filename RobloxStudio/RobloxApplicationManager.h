@@ -31,8 +31,8 @@ public:
 	
 	// launches a new process
 	bool createNewStudioInstance(
-        const QString&  script = QString::null, 
-        const QString&  fileLocation = QString::null,
+        const QString&  script = QString(), 
+        const QString&  fileLocation = QString(),
         bool            isTestMode = false,
         bool            isAvatarMode = false,
 		NewInstanceMode mode = NewInstanceMode_Detached);

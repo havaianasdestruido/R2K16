@@ -4,6 +4,8 @@
  */
 
 #include "stdafx.h"
+
+#include <algorithm>
 #include "InsertObjectListWidget.h"
 
 // Qt Headers
@@ -142,7 +144,7 @@ void InsertObjectListWidget::sortItems(const QHash<QString, QVariant>& itemWeigh
         }
     }
 
-    qSort(objectWeightList.begin(), objectWeightList.end(), weightSorter);
+    std::sort(objectWeightList.begin(), objectWeightList.end(), weightSorter);
 
     for(QList<InsertObjectListWidgetItem*>::iterator iter = objectWeightList.begin(); iter != objectWeightList.end(); ++iter)
         insertItem(0, *iter);

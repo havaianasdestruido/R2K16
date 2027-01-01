@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxPropertyWidget.h"
 
 #undef check
@@ -170,7 +171,7 @@ public:
 
 	void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 	{
-		QStyleOptionViewItemV4 opt = option;
+		RBXStyleOptionViewItem opt = option;
 		bool hasError = false;
 		if (PropertyItem* pItem = m_pTreeWidget->propertyItemFromIndex(index))
 		{
@@ -343,7 +344,7 @@ PropertyTreeWidget::PropertyTreeWidget(QWidget *pParent)
     setHeaderHidden(true);
 
 	header()->setStretchLastSection(true);
-    header()->setResizeMode(0,QHeaderView::ResizeToContents);
+    rbxSetHeaderResizeMode(header(), 0, QHeaderView::ResizeToContents);
 
 	m_expandIcon = getIndicatorIcon(palette(), style());
 
@@ -843,7 +844,7 @@ void PropertyTreeWidget::mousePressEvent(QMouseEvent *event)
 
 void PropertyTreeWidget::drawRow(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 {
-	QStyleOptionViewItemV4 opt = option;
+	RBXStyleOptionViewItem opt = option;
 
 	PropertyItem *pItem = propertyItemFromIndex(index);
 	if (!pItem)
@@ -1110,7 +1111,7 @@ static QIcon getIndicatorIcon(const QPalette &palette, QStyle *style)
 {
     QPixmap pix(14, 14);
     pix.fill(Qt::transparent);
-    QStyleOptionViewItemV4 branchOption;
+    RBXStyleOptionViewItem branchOption;
     QRect r(QPoint(0, 0), pix.size());
     branchOption.rect = QRect(2, 2, 9, 9);
     branchOption.palette = palette;

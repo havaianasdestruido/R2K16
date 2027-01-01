@@ -833,7 +833,7 @@ void SelectionSaveToFileVerb::saveToFile()
 
 	if (fileName.endsWith(".rbxm", Qt::CaseInsensitive) || fileName.endsWith(".rbxmx", Qt::CaseInsensitive))
 	{
-	    QByteArray ba = fileName.toAscii();
+	    QByteArray ba = fileName.toLatin1();
 	    const char *c_str = ba.constData();
 
 	    // Stream the XML data
@@ -1657,7 +1657,7 @@ void StartPlayerVerb::doIt(RBX::IDataState*)
 		.arg(m_pDataModel->getUniverseId());
 	
 	if (RobloxIDEDoc::getIsCloudEditSession() || (!RBX::Network::Players::clientIsPresent(m_pDataModel) && !RBX::Network::Players::findConstLocalPlayer(m_pDataModel)))
-		RobloxApplicationManager::instance().createNewStudioInstance(script,QString::null,true,true,NewInstanceMode_Player);
+		RobloxApplicationManager::instance().createNewStudioInstance(script,QString(),true,true,NewInstanceMode_Player);
 }
 
 

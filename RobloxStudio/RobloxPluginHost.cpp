@@ -728,10 +728,10 @@ void RobloxPluginHost::doLoadPlugin(RBX::DataModel* dataModel, QString filename)
     if ( toExecute.isEmpty() )
         return;
 
-    QByteArray baToExe = toExecute.toAscii();
+    QByteArray baToExe = toExecute.toLatin1();
     const char* c_strToExe = baToExe.data();
 
-    QByteArray baFileName = filename.toAscii();
+    QByteArray baFileName = filename.toLatin1();
     const char* c_strFileName = baFileName.data();
 
     RBX::PluginManager::singleton()->setLastPath(QFileInfo(filename).absoluteDir().absolutePath().toStdString());

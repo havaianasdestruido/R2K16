@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "ScriptAnalysisWidget.h"
 
 #include <QHeaderView>
@@ -14,7 +15,6 @@
 #include <QSpacerItem>
 #include <QTextBlock>
 #include <QStyledItemDelegate>
-#include <QStyleOptionViewItemV4>
 #include <QTextDocument>
 #include <QPainter>
 #include <QDesktopServices>
@@ -267,7 +267,7 @@ public:
 
 	QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const
 	{
-		QStyleOptionViewItemV4 optionV4 = option;
+		RBXStyleOptionViewItem optionV4 = option;
 		initStyleOption(&optionV4, index);
 
 		if (m_docHeight < 0)
@@ -290,7 +290,7 @@ public:
 
 	void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const
 	{
-		QStyleOptionViewItemV4 optionV4 = option;
+		RBXStyleOptionViewItem optionV4 = option;
 		initStyleOption(&optionV4, index);
 
 		m_pRenderingDoc->setDefaultFont(option.font);
@@ -338,7 +338,7 @@ ScriptAnalysisTreeWidget::ScriptAnalysisTreeWidget(QWidget* parent)
 	setMouseTracking(true);
 
 	header()->setStretchLastSection(true);
-    header()->setResizeMode(0,QHeaderView::ResizeToContents);
+    rbxSetHeaderResizeMode(header(), 0, QHeaderView::ResizeToContents);
 
 	setItemDelegate(new ScriptMessageItemDelegate(this));
 

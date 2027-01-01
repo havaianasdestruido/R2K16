@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "QtUtilities.h"
 
 // Qt Headers
@@ -85,7 +86,7 @@ namespace QtUtilities
 			pix = QPixmap(BranchIndicatorSize,BranchIndicatorSize);
 		    pix.fill(Qt::transparent);
 
-		    QStyleOptionViewItemV4 branchOption;
+		    RBXStyleOptionViewItem branchOption;
 		    branchOption.rect = QRect(
                 BranchIndicatorBorder,
                 BranchIndicatorBorder,

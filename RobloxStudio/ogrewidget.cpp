@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "ogrewidget.h"
 #include "rbx/TaskScheduler.h"
 
@@ -481,7 +482,7 @@ void QOgreWidget::wheelEvent(QWheelEvent *evt)
 		return;
 
 	QPoint currentPos = evt->pos();
-	m_pRobloxView->handleScrollWheel(evt->delta(), currentPos.x(), currentPos.y());
+	m_pRobloxView->handleScrollWheel(rbxWheelEventDelta(evt), currentPos.x(), currentPos.y());
 	evt->accept();
 }
 

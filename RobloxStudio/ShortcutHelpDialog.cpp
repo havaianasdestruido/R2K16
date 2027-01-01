@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "ShortcutHelpDialog.h"
 
 // Qt Headers
@@ -78,7 +79,7 @@ void ShortcutHelpDialog::initialize()
     RBX::BaldPtr<QHeaderView> header_view = mTree->header();
     header_view->setStretchLastSection(true);
     for ( int i = 0 ; i < STC_MAX - 1 ; ++i )        
-        header_view->setResizeMode(i,QHeaderView::ResizeToContents);
+        rbxSetHeaderResizeMode(header_view, i, QHeaderView::ResizeToContents);
 }
 
 /**

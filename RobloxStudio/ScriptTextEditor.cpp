@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "ScriptTextEditor.h"
 
 // Qt Headers
@@ -463,9 +464,9 @@ void ScriptTextEditor::wheelEvent(QWheelEvent* event)
 	// if mouse scroll wheel + control => zoom text
     if ( event->modifiers() & Qt::ControlModifier )
     {        
-        if ( event->delta() > 0 )
+        if ( rbxWheelEventDelta(event) > 0 )
             zoom(1);
-        else if ( event->delta() < 0 )
+        else if ( rbxWheelEventDelta(event) < 0 )
             zoom(-1);
 
         m_pMainWindow->zoomInAction->setEnabled(AuthoringSettings::singleton().editorFont.pointSize() < MaxFontZoomIn);    

@@ -4,6 +4,9 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
+
+#include <algorithm>
 #include "RobloxTreeWidget.h"
 
 // Qt Headers
@@ -965,7 +968,7 @@ RobloxTreeWidget::RobloxTreeWidget(boost::shared_ptr<RBX::DataModel> pDataModel)
 	setSelectionBehavior(QAbstractItemView::SelectItems);
 
     header()->setStretchLastSection(false);
-    header()->setResizeMode(0,QHeaderView::ResizeToContents);
+    rbxSetHeaderResizeMode(header(), 0, QHeaderView::ResizeToContents);
     
     // Set edit trigger only for SelectionClicked and EditKeyPressed 
 	setEditTriggers(QAbstractItemView::SelectedClicked | QAbstractItemView::EditKeyPressed);
@@ -1811,7 +1814,7 @@ void RobloxTreeWidget::modifyItemsSelectionState(InstanceList_PTR &instancesList
 		}
 	}
 
-	qStableSort(modelIndexes.begin(), modelIndexes.end());	
+	std::stable_sort(modelIndexes.begin(), modelIndexes.end());	
 	selectionModel()->select(mergeModelIndexes(modelIndexes), select ? QItemSelectionModel::Select : QItemSelectionModel::Deselect);
 }
 
@@ -2059,7 +2062,7 @@ void RobloxTreeWidget::onTreeWidgetUpdate()
 		for (std::vector<RobloxTreeWidgetItem*>::const_iterator iter = recentlyAddedItems.begin(); iter != recentlyAddedItems.end(); ++iter)
 			modelIndexes.push_back(indexFromItem(*iter));
 
-		qStableSort(modelIndexes.begin(), modelIndexes.end());
+		std::stable_sort(modelIndexes.begin(), modelIndexes.end());
 		selectionModel()->select(mergeModelIndexes(modelIndexes), QItemSelectionModel::Select);
 	}
 		

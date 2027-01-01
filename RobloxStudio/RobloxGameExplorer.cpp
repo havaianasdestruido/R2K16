@@ -31,7 +31,7 @@
 #include <QPushButton>
 #include <QStandardItem>
 #include <QStandardItemModel>
-#include <QTextstream>
+#include <QTextStream>
 #include <QTreeView>
 #include <QWidget>
 #include <QClipboard>

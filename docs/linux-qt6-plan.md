@@ -1,6 +1,6 @@
 # Roblox Studio Qt 6 migration plan (Phase 70, wave 8)
 
-> **Status: step 1 executed (wave 9); steps 2-8 pending.**
+> **Status: steps 1-2 executed (wave 9); steps 3-8 pending.**
 > Step 1 (CMake Qt 6 target beside the Qt 4 guard) landed with
 > `RBX_STUDIO_QT_MAJOR=4|6`, default 4 unchanged, AUTOMOC /
 > AUTOUIC / AUTORCC and C++17 on the Qt 6 target only, and a
@@ -106,6 +106,28 @@ Gate: Windows/macOS source still compiles against Qt 4.8.5
 headers (syntax check where a full IDE build is unavailable,
 declared as such), Linux Qt 6 compile errors shrink to steps
 3–6 only.
+
+Executed (wave 9): new `RobloxStudio/QtCompat.h` carries the
+fenced shims (`RBXStyleOptionViewItem` alias,
+`rbxSetHeaderResizeMode`, `rbxWheelEventDelta`) so call sites
+stay single-version. `toAscii()` (27 of 28; the remaining one
+is in the step 5 web-view file `RobloxWebDoc.cpp`),
+`QString::null` (3), `qSort`/`qStableSort` (5, to
+`std::sort`/`std::stable_sort`), wrong-case includes (2 of 3;
+`QToolbar` sits in the step 6 ribbon header) and the `<QtGui>`
+umbrella in `stdafx.h` (fenced to `<QtWidgets>` on Qt 6) are
+done. `QListView::setResizeMode` (3) is a different function
+that still exists in Qt 6 and was left alone; the 10
+`QHeaderView` sites go through the shim because
+`setSectionResizeMode` does not exist in Qt 4.8.
+`QAbstractItemView::viewOptions()` (removed in Qt 6, adjacent
+to a V4 site in `RobloxReportView.cpp`) is fenced to
+`initViewItemOption()`. Declared build state: `QtCompat.h`
+plus equivalent call-site shapes compile and run against the
+system Qt 6.4.2 in isolation; the Studio target itself does
+not build yet (steps 3-6 sites remain) and no Qt 4 IDE build
+was run -- Qt 4 compatibility is by construction (old call in
+the `#else` branch, or an API present in both versions).
 
 ### Step 3 — Platform macros and screen geometry
 
