@@ -135,6 +135,24 @@ FASTINTVARIABLE(StudioWebDialogMinimumHeight, 480)
 
 DYNAMIC_FASTFLAG(UseRemoveTypeIDTricks)
 
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+// Linux has no embedded web view (docs/linux-webview.md). The
+// publish/upload/plugin/screenshot dialogs below read a result
+// element back out of the page DOM, which a system browser
+// cannot hand back, so on Linux they are declared unavailable
+// until a native fallback (native dialog + HTTP layer) is
+// scoped. Studio must not pretend the flow happened, and the
+// page is not opened in the system browser as if it could
+// observe the outcome.
+static void showWebDialogUnavailableOnLinux(QWidget* parent, const char* flow)
+{
+	QMessageBox::information(parent, QObject::tr("Unavailable on Linux"),
+		QObject::tr("%1 is unavailable on Linux: it used an embedded "
+			"web dialog whose result Studio read back from the page, "
+			"and Linux Studio has no embedded web view.").arg(flow));
+}
+#endif
+
 static const char* sCollisionToggleModeSetting = "CollisionToggleMode";
 static const char* sLocalTranslationModeSetting = "LocalTranslationMode";
 static const char* sLocalRotationModeSetting = "LocalRotationMode";
@@ -937,8 +955,11 @@ PublishToRobloxAsVerb::PublishToRobloxAsVerb(RBX::VerbContainer* pVerbContainer,
 
 PublishToRobloxAsVerb::~PublishToRobloxAsVerb()
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	if (m_dlg)
         delete m_dlg;
+#endif
+	// Linux: m_dlg is always NULL; WebDialog is incomplete there.
 }
 
 bool PublishToRobloxAsVerb::isEnabled() const
@@ -948,6 +969,11 @@ bool PublishToRobloxAsVerb::isEnabled() const
 
 void PublishToRobloxAsVerb::initDialog()
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// Nothing to prefetch: no embedded dialog exists on Linux.
+	// doIt() declares the flow unavailable.
+	return;
+#else
 	static QMutex mutex;
 
 	mutex.lock();
@@ -968,10 +994,15 @@ void PublishToRobloxAsVerb::initDialog()
 		RBX::Log::current()->writeEntry(RBX::Log::Error, e.what());
 	}
 	mutex.unlock();
+#endif // Linux / embedded web dialog
 }
 
 void PublishToRobloxAsVerb::doIt(RBX::IDataState*)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	showWebDialogUnavailableOnLinux(m_pMainWindow, "Publish to Roblox");
+	return;
+#else
 	// autosave before we publish just in case
     RobloxDocManager::Instance().getPlayDoc()->autoSave(true);
 
@@ -1001,11 +1032,16 @@ void PublishToRobloxAsVerb::doIt(RBX::IDataState*)
 	m_dlg->show();
 	m_dlg->raise();
 	m_dlg->activateWindow();
+#endif // Linux / embedded web dialog
 }
 
 QDialog* PublishToRobloxAsVerb::getPublishDialog()
-{ 
-	return qobject_cast<QDialog*>(m_dlg); 
+{
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+	return qobject_cast<QDialog*>(m_dlg);
+#else
+	return NULL; // no publish dialog exists on Linux
+#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1080,8 +1116,10 @@ PublishSelectionToRobloxVerb::PublishSelectionToRobloxVerb(RBX::VerbContainer* p
 
 PublishSelectionToRobloxVerb::~PublishSelectionToRobloxVerb()
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
     if (m_dlg)
 		delete m_dlg;
+#endif
 }
 
 bool PublishSelectionToRobloxVerb::isEnabled() const
@@ -1092,6 +1130,10 @@ bool PublishSelectionToRobloxVerb::isEnabled() const
 
 void PublishSelectionToRobloxVerb::doIt(RBX::IDataState*)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	showWebDialogUnavailableOnLinux(m_pMainWindow, "Publish selection to Roblox");
+	return;
+#else
 	// autosave before we publish just in case
     RobloxDocManager::Instance().getPlayDoc()->autoSave(true);
 
@@ -1181,6 +1223,7 @@ void PublishSelectionToRobloxVerb::doIt(RBX::IDataState*)
 	m_dlg->show();
 	m_dlg->raise();
 	m_dlg->activateWindow();
+#endif // Linux / embedded web dialog
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1337,6 +1380,10 @@ bool PublishAsPluginVerb::isEnabled() const
 
 void PublishAsPluginVerb::doIt(RBX::IDataState*)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	showWebDialogUnavailableOnLinux(m_pMainWindow, "Publish as plugin");
+	return;
+#else
 	// autosave before we publish just in case
     RobloxDocManager::Instance().getPlayDoc()->autoSave(false /*do not force autosave*/);
 
@@ -1355,6 +1402,7 @@ void PublishAsPluginVerb::doIt(RBX::IDataState*)
 	m_dlg->show();
 	m_dlg->raise();
 	m_dlg->activateWindow();
+#endif // Linux / embedded web dialog
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1976,6 +2024,14 @@ void ScreenshotVerb::showPostImageWebDialog()
     if (!m_spDataModel)
         return;
 
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// The screenshot itself is already saved; only the embedded
+	// post-image upload dialog is unavailable on Linux.
+	showWebDialogUnavailableOnLinux(
+		&UpdateUIManager::Instance().getMainWindow(), "Post screenshot");
+	UpdateUIManager::Instance().updateToolBars();
+	return;
+#else
 	QString url = QString("%1/UploadMedia/PostImage.aspx?from=client&rand=%2&seostr=%3&filename=%4").arg(RobloxSettings::getBaseURL())
 																									.arg(rand())
 																									.arg(getSEOStr())
@@ -1986,6 +2042,7 @@ void ScreenshotVerb::showPostImageWebDialog()
 	pWebDialog->deleteLater();
 
 	UpdateUIManager::Instance().updateToolBars();
+#endif // Linux / embedded web dialog
 }
 
 void ScreenshotVerb::DoPostImage(shared_ptr<RBX::DataModel> spDataModel, const QString &fileName, const QString &seoStr)
@@ -2172,6 +2229,13 @@ void RecordToggleVerb::doIt(RBX::IDataState*)
 
 void RecordToggleVerb::uploadVideo()
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	showWebDialogUnavailableOnLinux(
+		&UpdateUIManager::Instance().getMainWindow(), "Upload video");
+	m_bIsBusy = false;
+	UpdateUIManager::Instance().updateToolBars();
+	return;
+#else
 	char n[16];
 	itoa(rand(), n, 10);
 	QString url = QString("%1/UploadMedia/UploadVideo.aspx?from=client&rand=").arg(RobloxSettings::getBaseURL());
@@ -2183,6 +2247,7 @@ void RecordToggleVerb::uploadVideo()
 
 	m_bIsBusy = false;
 	UpdateUIManager::Instance().updateToolBars();
+#endif // Linux / embedded web dialog
 }
 
 void RecordToggleVerb::action()

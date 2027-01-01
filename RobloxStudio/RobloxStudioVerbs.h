@@ -31,6 +31,11 @@ namespace RBX {
 }
 
 class RobloxMainWindow;
+class QDialog;
+// Forward declaration only: on Linux WebDialog does not exist
+// (no embedded web view, docs/linux-webview.md) and every
+// m_dlg below stays NULL there; the verbs declare their
+// publish/upload flows unavailable instead of faking them.
 class WebDialog;
 class IRobloxDoc;
 class InsertAdvancedObjectDialog;
@@ -301,7 +306,13 @@ public:
 private:
 	RBX::DataModel *m_pDataModel;
 	RobloxMainWindow *m_pMainWindow;
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	boost::scoped_ptr<WebDialog> m_dlg;
+#else
+	// scoped_ptr's destructor needs a complete type, and
+	// WebDialog does not exist on Linux; this stays NULL there.
+	QDialog* m_dlg;
+#endif
 };
 
 class LaunchInstancesVerb: public RBX::Verb

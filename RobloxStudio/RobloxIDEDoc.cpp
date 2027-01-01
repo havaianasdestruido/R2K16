@@ -89,7 +89,9 @@
 #include "RobloxToolBox.h"
 #include "RobloxTutorials.h"
 #include "RobloxDocManager.h"
-#include "WebDialog.h"
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+#include "WebDialog.h" // no embedded web dialog on Linux (docs/linux-webview.md)
+#endif
 #include "IExternalHandler.h"
 #include "RobloxCustomWidgets.h"
 #include "QtUtilities.h"
@@ -2010,14 +2012,20 @@ bool RobloxIDEDoc::doHandleAction(const QString& actionID, bool isChecked)
         setStatsEnabled(SummaryStatsVerb,false, m_pMainWindow->testSummaryStatsAction);
         setStatsEnabled(CustomStatsVerb,false, m_pMainWindow->testCustomStatsAction);
     }
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	else if (FFlag::StudioSeparateActionByActivationMethod && actionID == "minimizeRibbonAction" && UpdateUIManager::Instance().getMainWindow().isRibbonStyle())
 	{
 		if (RobloxRibbonMainWindow* mainWindow = static_cast<RobloxRibbonMainWindow*>(&UpdateUIManager::Instance().getMainWindow()))
 		{
 			mainWindow->toggleRibbonMinimize();
 			return true;
-		}		
+		}
 	}
+#endif
+	// Native ribbon backend: there is no QTitanRibbon bar to
+	// minimize, so minimizeRibbonAction is simply not handled
+	// here (docs/linux-ribbon.md); qtitan/Windows/macOS keep
+	// the branch above unchanged.
 	else if (FFlag::StudioSeparateActionByActivationMethod && actionID == "quickInsertAction")
 	{
 		UpdateUIManager::Instance().onQuickInsertFocus();

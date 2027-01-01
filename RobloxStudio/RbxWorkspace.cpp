@@ -14,7 +14,9 @@
 #include <QDir>
 #include <QDesktopServices>
 #include <QStringList>
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 #include <QWebPage>
+#endif
 
 // Roblox Headers
 #include "v8datamodel/DataModel.h"
@@ -921,6 +923,7 @@ bool RbxWorkspace::TakeThumbnail(QString selector)
 }
 void RbxWorkspace::onScreenShotFinished_MT(QString fileName)
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	WebDialog* pWebDialog = dynamic_cast<WebDialog*>(m_pParent);
 
 	// Delete our processing dialog
@@ -940,6 +943,20 @@ void RbxWorkspace::onScreenShotFinished_MT(QString fileName)
 	// Tell the page we've added the thumb
 	QImage image(fileName);
 	Q_EMIT thumbnailTaken(image.width(), image.height());
+#else
+	// Linux: there is no WebDialog page to hand the thumbnail
+	// file to (docs/linux-webview.md). The screenshot file is
+	// still on disk; only the embedded upload hand-off is
+	// unavailable, and nothing pretends the page received it.
+	(void)fileName;
+	if (m_screenShotInProgressMsgBox)
+	{
+		m_screenShotInProgressMsgBox->hide();
+		m_screenShotInProgressMsgBox->deleteLater();
+		m_screenShotInProgressMsgBox = NULL;
+	}
+	Show();
+#endif
 }
 void RbxWorkspace::onScreenshotFinished(const std::string &fileName)
 {	
