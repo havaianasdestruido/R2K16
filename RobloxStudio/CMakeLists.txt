@@ -396,8 +396,8 @@ set(RBX_STUDIO_UI_FORMS
 # items; its header includes <QtnRibbonGallery.h>). Native mode
 # excludes both, plus the moc entry for the ribbon header, so no
 # Qtitan header is needed and no Qtitan symbol can enter the
-# link; the native toolbar that replaces them is follow-up work,
-# and until it lands (with the ribbon-type references in the
+# link; the native toolbar (NativeToolBar.cpp, appended below)
+# replaces them, and until the ribbon-type references in the
 # other Studio files fenced) the native target is not expected to
 # compile or link -- configure success is not a building Studio.
 # Qtitan mode keeps the full set exactly as the IDE projects
@@ -408,6 +408,17 @@ if(RBX_STUDIO_RIBBON STREQUAL "native")
     GalleryItemColor.cpp)
   list(REMOVE_ITEM RBX_STUDIO_MOC_HEADERS
     RobloxRibbonMainWindow.h)
+  # Native toolbar (docs/linux-native-toolbar.md) is Qt 6 only;
+  # its header #errors on Qt 4, so fail at configure with the way
+  # out instead of mid-compile.
+  if(NOT RBX_STUDIO_QT_MAJOR STREQUAL "6")
+    message(FATAL_ERROR
+      "RobloxStudio: RBX_STUDIO_RIBBON=native needs "
+      "RBX_STUDIO_QT_MAJOR=6 (NativeToolBar is Qt 6 only). "
+      "Configure with -DRBX_STUDIO_QT_MAJOR=6, or "
+      "-DRBX_STUDIO_RIBBON=qtitan for the Qt 4 ribbon path.")
+  endif()
+  list(APPEND RBX_STUDIO_SOURCES NativeToolBar.cpp)
 endif()
 
 if(RBX_STUDIO_QT_MAJOR STREQUAL "6")
