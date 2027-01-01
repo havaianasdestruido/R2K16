@@ -25,7 +25,9 @@ RBX::CEvent::~CEvent() throw()
 {
 }
 
-RBX::CEvent::CEvent(bool bManualReset ):isSet(false),manualReset(bManualReset) {}
+// Init order follows declaration order in CEvent.h (manualReset, isSet)
+// to silence -Wreorder on GCC; semantics unchanged.
+RBX::CEvent::CEvent(bool bManualReset ):manualReset(bManualReset),isSet(false) {}
 
 void RBX::CEvent::Set() throw()
 {
@@ -47,7 +49,10 @@ int RBX::CEvent::WaitForSingleObject(CEvent& event, int milliseconds)
 	if (milliseconds == cINFINITE)
 	{
 		boost::unique_lock<boost::mutex> lock(event.mut);
-		if (!event.isSet)
+		// Phase 21: loop on the predicate. A single wait() returns on a
+		// spurious wakeup too, which made Wait() report "signalled" for
+		// an event nobody set (and cleared an auto-reset event).
+		while (!event.isSet)
 			event.cond.wait(lock);
 		if (!event.manualReset)
 			event.isSet = false;
@@ -57,7 +62,12 @@ int RBX::CEvent::WaitForSingleObject(CEvent& event, int milliseconds)
 	{
 		boost::system_time const time = boost::get_system_time() + boost::posix_time::milliseconds(milliseconds);
 		boost::unique_lock<boost::mutex> lock(event.mut);
-		bool result = event.isSet || event.cond.timed_wait(lock, time);
+		// Phase 21: same spurious-wakeup loop against the deadline;
+		// timed_wait returning true only means "notified", not "set".
+		while (!event.isSet && event.cond.timed_wait(lock, time))
+		{
+		}
+		bool result = event.isSet;
 		if (result && !event.manualReset)
 			event.isSet = false;
 		return result ? cWAIT_OBJECT_0 : cWAIT_TIMEOUT;
