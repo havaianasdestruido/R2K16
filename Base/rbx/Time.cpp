@@ -17,7 +17,9 @@
 #include <mach/mach_time.h>
 #endif
 
-#ifdef __ANDROID__
+#if defined(__linux__)
+#include <errno.h>
+#include <time.h>
 #include <unistd.h>
 #endif
 
@@ -155,9 +157,15 @@ static double tick_frequency_helper()
     }
 return static_cast<double>(tinfo.numer/(double)tinfo.denom * 1e-9);
     
-#elif defined(__ANDROID__)
+#elif defined(__linux__)
+    // Linux (and Android, which also defines __linux__): ticks are
+    // nanoseconds from CLOCK_MONOTONIC below, so one tick is 1e-9 s.
+    // Before Phase 22 this branch named __ANDROID__ only, so desktop
+    // Linux fell off the end of a non-void function -- undefined
+    // behaviour in the timer every frame and task depends on.
     return 1e-9;
-    
+#else
+#error "Time::tick_frequency_helper: unsupported platform (Phase 22)"
 #endif
 }
 static double tick_resolution(){
@@ -173,11 +181,18 @@ long long Time::getTickCount(){
 #elif defined(__APPLE__)
     uint64_t ticks = mach_absolute_time();
     return ticks;
-#elif defined(__ANDROID__)
+#elif defined(__linux__)
+    // CLOCK_MONOTONIC: never steps backwards under NTP/admin clock
+    // changes, and excludes suspend time, so a Studio session resumed
+    // from sleep does not see one giant frame interval. Integer
+    // arithmetic only: the old Android expression multiplied tv_sec
+    // by the double 1e9, losing nanosecond precision as uptime grows.
     timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    
-    return now.tv_sec*1e9 + now.tv_nsec;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return 0; // cannot happen with a valid clock id and pointer
+    return static_cast<long long>(now.tv_sec) * 1000000000LL + now.tv_nsec;
+#else
+#error "Time::getTickCount: unsupported platform (Phase 22)"
 #endif
 }
 long long Time::getStart()
