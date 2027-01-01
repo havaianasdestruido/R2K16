@@ -74,8 +74,12 @@ void RobloxDocManager::shutDown()
     if(m_pObjectBrowser)
         delete m_pObjectBrowser;
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
     if(m_pWebDoc)
         delete m_pWebDoc;
+#endif
+    // Linux: m_pWebDoc is always NULL (no browser doc exists),
+    // and RobloxWebDoc is an incomplete type there.
 
     m_DocTabManager = NULL;
     m_DocDockManager = NULL;
@@ -195,9 +199,19 @@ IRobloxDoc* RobloxDocManager::getOrCreateDoc(IRobloxDoc::RBXDocType docType)
         }
         case IRobloxDoc::BROWSER:
 	    {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 		    if ( !m_pWebDoc )
 			    m_pWebDoc = new RobloxWebDoc(tr("Start Page"), "StartPage");
 			pDoc = m_pWebDoc;
+#else
+            // Linux has no in-Studio browser document
+            // (docs/linux-webview.md): the offline Start Page
+            // opens an empty place, and web links go to the
+            // system browser. Returning NULL is the declared
+            // absence; callers must handle it instead of
+            // dereferencing a fake web doc.
+            pDoc = NULL;
+#endif
             break;
 	    }
         case IRobloxDoc::OBJECTBROWSER:

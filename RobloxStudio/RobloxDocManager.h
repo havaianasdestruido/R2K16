@@ -25,6 +25,11 @@ class QPoint;
 
 class RobloxMainWindow;
 class RobloxObjectBrowserDoc;
+// Forward declaration only: on Linux RobloxWebDoc does not exist
+// (no embedded web view, docs/linux-webview.md) and the start
+// page doc is always NULL there. Keeping the pointer type in
+// the signature avoids breaking every caller; callers must
+// null-check, which the Linux path below now requires honestly.
 class RobloxWebDoc;
 class RobloxScriptDoc;
 class DocTabManager;

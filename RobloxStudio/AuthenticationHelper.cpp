@@ -370,6 +370,7 @@ bool AuthenticationHelper::eventFilter(QObject * watched, QEvent * evt)
 				deAuthenticateWebKitLayer();
 			}
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 			// to avoid multiple reload of start page, we must call refresh here
 			RobloxWebDoc* startPage = dynamic_cast<RobloxWebDoc*>(RobloxDocManager::Instance().getStartPageDoc());
 			if (startPage)
@@ -377,6 +378,12 @@ bool AuthenticationHelper::eventFilter(QObject * watched, QEvent * evt)
 
 			// http user and webkit user must be in sync
 			RBXASSERT(getHttpUserId() == getWebKitUserId());
+#endif
+			// Linux: there is no WebKit user or start-page web doc
+			// to refresh/sync (docs/linux-webview.md); HTTP-layer
+			// authentication stands on its own. Flows that needed
+			// login inside an embedded page stay unavailable
+			// until scoped, they are not faked here.
 		}
 	}
 	
