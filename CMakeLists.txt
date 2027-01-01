@@ -117,6 +117,21 @@ if(RBX_LINUX)
   else()
     set(RBX_ZLIB_LINK_LIBRARIES ${ZLIB_LIBRARIES})
   endif()
+  # libpng / FreeType / Fontconfig from the system (Phase 13; zlib
+  # above is the fourth). bootstrap-linux.sh already installed all
+  # three, but nothing searched for them, so configure passed with
+  # them missing and the first consumer (GUI text measurement,
+  # Phase 36; texture path, Phase 45) would fail obscurely. Included
+  # in root scope for the same imported-target visibility reason as
+  # Curl/tbb/OpenAL/SndFile above. Sets RBX_PNG_LINK_LIBRARIES,
+  # RBX_FREETYPE_LINK_LIBRARIES and RBX_FONTCONFIG_LINK_LIBRARIES,
+  # aggregated into RBX_LINUX_LINK_LIBRARIES below; until a consumer
+  # references their symbols the linker may drop them again
+  # (--as-needed), which is fine: the configure-time guarantee and
+  # the link line are what Phase 13 owes. Non-Linux never includes
+  # it and keeps its vendored/contrib paths (see
+  # docs/linux-graphics-deps.md).
+  include(GraphicsDeps)
 endif()
 if(RBX_LINUX AND NOT ANDROID)
   # Desktop OpenGL for the roblox link line, as the OpenGL::GL imported
@@ -317,6 +332,9 @@ if(UNIX)
       ${RBX_CURL_LINK_LIBRARIES}
       ${RBX_SDL2_LINK_LIBRARIES}
       ${RBX_ZLIB_LINK_LIBRARIES}
+      ${RBX_PNG_LINK_LIBRARIES}
+      ${RBX_FREETYPE_LINK_LIBRARIES}
+      ${RBX_FONTCONFIG_LINK_LIBRARIES}
       ${RBX_TBB_LINK_LIBRARIES}
       ${RBX_OPENAL_LINK_LIBRARIES}
       ${RBX_SNDFILE_LINK_LIBRARIES}
