@@ -25,6 +25,16 @@
 #include <QDockWidget>
 #include <QDialog>
 
+#ifdef RBX_LINUX
+// Linux has no embedded web view (docs/linux-webview.md): http
+// links open in the system browser through the xdg-open layer,
+// which validates the scheme and names a missing xdg-open
+// instead of failing silently.
+#include "LinuxOpenUrl.h"
+#include <QDebug>
+#include <string>
+#endif
+
 // 3rd Party Headers
 #include "G3D/System.h"
 #include <boost/unordered_map.hpp>
@@ -1476,7 +1486,15 @@ CreatePluginVerb::CreatePluginVerb( RBX::VerbContainer* pVerbContainer )
 
 void CreatePluginVerb::doIt( RBX::IDataState* dataState )
 {
+#ifdef RBX_LINUX
+	std::string openError;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(
+			"http://wiki.roblox.com/index.php/How_To_Make_Plugins",
+			&openError) != RBX::LinuxOpenUrl::Opened)
+		qWarning() << QString::fromStdString(openError);
+#else
 	QDesktopServices::openUrl(QUrl("http://wiki.roblox.com/index.php/How_To_Make_Plugins"));
+#endif
 }
 
 PlaySoloVerb::PlaySoloVerb(RBX::VerbContainer* pVerbContainer)
@@ -2428,7 +2446,15 @@ JointToolHelpDialogVerb::JointToolHelpDialogVerb( RBX::VerbContainer* pVerbConta
 
 void JointToolHelpDialogVerb::doIt( RBX::IDataState* dataState )
 {
+#ifdef RBX_LINUX
+	std::string openError;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(
+			"http://wiki.roblox.com/index.php/Joint#Automatic_creation",
+			&openError) != RBX::LinuxOpenUrl::Opened)
+		qWarning() << QString::fromStdString(openError);
+#else
 	QDesktopServices::openUrl(QUrl("http://wiki.roblox.com/index.php/Joint#Automatic_creation"));
+#endif
 }
 
 StudioMaterialVerb::StudioMaterialVerb(RBX::DataModel* dataModel)
