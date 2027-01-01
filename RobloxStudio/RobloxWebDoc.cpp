@@ -4,6 +4,23 @@
  */
 
 #include "stdafx.h"
+
+// Phase 70 step 5 (docs/linux-qt6-plan.md): RobloxWebDoc (the in-Studio browser document) is QtWebKit,
+// which has no Qt 6 home. Decision (Pato, 2027-01-01,
+// docs/linux-webview.md): Linux Studio has no embedded web view;
+// URLs open in the system browser through LinuxOpenUrl
+// (xdg-open), and flows that read a result back out of the page
+// DOM stay unavailable on Linux until scoped a native fallback.
+// The QDesktopServices::openUrl call site in navigateUrl is
+// inside the fence: on Linux there is no address bar or web
+// doc, and surviving links open through LinuxOpenUrl.
+// On Linux this is therefore an empty translation unit --
+// deliberately no stub implementation pretending the embedded
+// view exists. Windows/macOS keep QtWebKit from the vendored
+// Qt 4.8.5, unchanged. stdafx.h stays outside the fence, as in
+// every Studio source; it already fences its Qt 6 differences.
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+
 #include "RobloxWebDoc.h"
 
 // Qt Headers
@@ -349,3 +366,5 @@ void RobloxWebDoc::updateTitle(QString title)
 		RobloxDocManager::Instance().setDocTitle(*this, qApp->fontMetrics().elidedText(title, Qt::ElideRight, maxTitleWidth), title);
 	}
 }
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
