@@ -111,47 +111,68 @@ endif()
 it. Compiling it into a qtitan or Qt 4 build is a loud `#error`,
 by design.
 
-## Main window integration (not done here)
+## Main window integration (done, wave 11; hooks audited wave 12)
 
-`RobloxMainWindow` currently inherits `RobloxRibbonMainWindow`.
-The native path needs it to inherit `QMainWindow` + `Ui::RBXMainWindow`
-when `RBX_STUDIO_RIBBON=native`, with `setupRibbonBar()` replaced
-by a `NativeToolBar` build whose hooks bind:
+`RobloxMainWindow` inherits `QMainWindow` + `Ui::RBXMainWindow`
+under `RBX_STUDIO_RIBBON_NATIVE` (defined only by the Linux CMake
+target for `RBX_STUDIO_RIBBON=native`, the default) and builds the
+ribbon layout with `NativeToolBar` from the same
+`RobloxStudioRibbon.xml`, at the same constructor point where
+`setupRibbonBar()` ran. The qtitan Linux build and the
+Windows/macOS IDE projects never define the macro and keep the
+QTitanRibbon window exactly as before. Hooks bind:
 
 | Hook | Studio service |
 | --- | --- |
-| `findAction` | `findChild<QAction*>` (default already does this) |
-| `handleNamedAction` | `commonSlot` / current doc `handleAction(name, checked)` |
+| `findAction` | `findChild<QAction*>` |
+| `handleNamedAction` | `commonSlotHelper` (document `handleAction` plus dock/play-doc fallbacks) |
 | `setNameValue`/`clearNameValue` | `NameValueStoreManager::singleton()` |
-| `fflagEnabled` | `RBX::GlobalAdvancedSettings::singleton()->getFFlag` |
-| `menuAboutToShow` | `UpdateUIManager::Instance().onMenuShow()` |
-| `populateMenu` | `StudioDeviceEmulator::Instance().addEmulationChildren` for `emulateDeviceAction`; dynamic fill for `switchWindowsMenu` |
+| `fflagEnabled` | `RBX::GlobalAdvancedSettings::singleton()->getFFlag` (unknown flag skips the element) |
+| `menuAboutToShow` | unset on purpose: `UpdateUIManager::onMenuShow()` identifies the menu through `sender()`, so the built menus are connected to that slot directly after the build (`Qt::UniqueConnection`) -- the connection the ribbon made. The hook remains for hosts that take the menu as an argument. |
+| `populateMenu` | unset, named in `warnings()`: `StudioDeviceEmulator::addEmulationChildren` still takes a `RobloxRibbonMainWindow*`. Retargeting that signature to `QMainWindow*` (it only calls `addAction`) is the device-emulator front's change; then this hook calls it for `emulateDeviceAction`. |
 | `createPluginAction` | `new PluginAction(text, parent)` |
 | `loadSetting`/`saveSetting` | `RobloxSettings` |
 | `openRecentFile` | `RobloxMainWindow::openRecentFile` |
-| `pickColor` | `ColorPickerFrame` run, returning its selected color/index |
-| `quickAccessVisible` | `RobloxQuickAccessConfig` |
+| `pickColor` | real `ColorPickerFrame`, seeded/positioned as `handleColorPickMenu` did |
+| `quickAccessVisible` | saved `Roblox Quick Access Config` QSettings array read directly (instantiating `RobloxQuickAccessConfig` for this would still not apply anything to the native bar) |
+| `customizeQuickAccess` | unset, action disabled and named in `warnings()`: the dialog opens without dereferencing `ribbonBar()` since the wave-11 fence, but its accept path only updates the stored collection -- applying to `quickAccessToolBar()` and saving is the quick-access front's retarget, which then sets this hook |
 | `separateActionByActivationMethod` | `FFlag::StudioSeparateActionByActivationMethod` |
 
-Plus: `updateInternalWidgetsState` and `updateRecentFilesUI`
-forward to the toolbar (`setRecentFiles`), the `scriptMenu`
-context page is shown/hidden with `setPageVisible`,
-`isRibbonStyle()` returns false, `toggleRibbonMinimize` becomes a
-no-op or toolbar-visibility toggle, and the plugin-facing
-`createRibbonPage`/`createRibbonGroup` API needs a native
-equivalent or a declared absence. The `.ui` `commandToolBar`
-coexists with the page toolbars; whether it stays is a layout
-decision for integration.
+### `isRibbonStyle()` semantics
+
+`isRibbonStyle()` is a **layout** question, not a backend
+question: true means the ribbon layout (AuthoringSettings UIStyle
+== Ribbon, the default), false means the classic menu/toolbar
+layout, on every platform. It does **not** return false on the
+native backend (an earlier draft of this doc said it should):
+every call site in `RobloxMainWindow.cpp` branches layout, not
+backend, on it, and the classic layout must stay selectable. What
+renders the ribbon layout is the build's choice -- QTitanRibbon
+(`ribbonBar()`) on Windows/macOS and the Linux qtitan opt-in,
+`NativeToolBar` (`nativeToolBar()`, NULL in the classic layout --
+null-check it) on the Linux native default. Code that needs the
+bar itself branches on `RBX_STUDIO_RIBBON_NATIVE`, never on
+`isRibbonStyle()` alone; consumers that read it as "Qtitan
+present" are the remaining integration blockers (plugin host,
+script-doc context page, quick-access apply/save, device
+emulator signature).
+
+`updateInternalWidgetsState` and `updateRecentFilesUI` forward to
+the toolbar; `toggleRibbonMinimize` hides/shows the page toolbars
+leaving selector plus quick-access; the native ribbon layout
+persists geometry/window state under its own settings keys
+(`_native`, not `_ribbon`) so neither backend restores the other's
+layout. The `.ui` `commandToolBar` coexists with the page
+toolbars, as it did under the ribbon.
 
 ## Blockers found in the shipped XML
 
 - `RobloxStudio/RobloxStudioRibbon.xml` line 406 (`addWatchAction`)
-  has a duplicated `tooltip` attribute. `QDomDocument` rejects the
-  whole file (`Attribute 'tooltip' redefined`), so neither the
-  ribbon nor the native toolbar can build from it as shipped --
-  unless the resources-folder copy differs from the repo copy.
-  One-line fix: drop the trailing `tooltip=""`. The parser reports
-  the exact line/column instead of guessing.
+  had a duplicated `tooltip` attribute that `QDomDocument`
+  rejected whole-file. Fixed in wave 11 (both the repo XML and
+  the Release copy); the native layout builds from the shipped
+  file. The parser still reports the exact line/column on any
+  future malformed layout instead of guessing.
 - Two icon paths cannot resolve even with the `.qrc` loaded:
   `duplicateSelectionAction` uses `:RibbonBar/...` (missing slash)
   and `manageEmulationDeviceAction` uses `images/...` (no resource

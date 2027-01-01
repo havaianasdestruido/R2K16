@@ -180,15 +180,24 @@ public:
 	void setPluginHost(RobloxPluginHost* val) 	{ m_pPluginHost = val; }
 
 	eBuildMode getBuildMode() const 			{ return m_BuildMode; }
+
+	// isRibbonStyle() is a LAYOUT question, not a backend
+	// question, on every platform: true means the ribbon
+	// layout (AuthoringSettings UIStyle == Ribbon, the
+	// default), false means the classic menu/toolbar layout.
+	// Which widget renders the ribbon layout depends on the
+	// build -- QTitanRibbon (ribbonBar()) on Windows/macOS and
+	// the Linux qtitan opt-in, NativeToolBar (nativeToolBar())
+	// on the Linux native default -- so isRibbonStyle() alone
+	// never proves a Qtitan object exists. Code that needs the
+	// bar itself must branch on RBX_STUDIO_RIBBON_NATIVE, not
+	// on this. See docs/linux-native-toolbar.md.
 	bool isRibbonStyle() const 					{ return m_isRibbon; }
 #ifdef RBX_STUDIO_RIBBON_NATIVE
-	// isRibbonStyle() keeps its layout meaning on the native
-	// backend: true means the ribbon layout (AuthoringSettings
-	// UIStyle == Ribbon, the default) rendered by NativeToolBar
-	// instead of QTitanRibbon, false means the classic
-	// menu/toolbar layout. Callers that used it to reach
-	// ribbonBar() must use nativeToolBar() here instead; there
-	// is no Qtitan object in this build.
+	// The native ribbon-layout toolbar, or NULL in the classic
+	// layout (setupNativeToolBar() only runs when
+	// isRibbonStyle()); callers must null-check, exactly as
+	// ribbonBar() callers had to in the classic layout.
 	NativeToolBar* nativeToolBar() const { return m_pNativeToolBar; }
 
 	// RobloxRibbonMainWindow::getDefaultSavePath parity; the
