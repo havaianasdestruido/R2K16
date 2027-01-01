@@ -119,6 +119,19 @@ bool AuthenticationHelper::verifyUserAndAuthenticate(int timeOutTime)
                 }
                 else
                 {
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+					// Linux has no WebKit user to sync from the HTTP
+					// layer (docs/linux-webview.md): the HTTP layer
+					// stands on its own, so a logged-in HTTP user
+					// verifies as-is and nobody logged in resolves
+					// locally as unauthenticated -- declared, with
+					// no fake user and no HTTP logout for a WebKit
+					// session that never existed. Publish/upload
+					// keep failing through the normal auth checks.
+					result = getHttpUserId() > 0;
+					if (!result)
+						RBX::StandardOut::singleton()->print(RBX::MESSAGE_WARNING, "Not authenticated on Linux: no saved session cookie and no embedded web login (system browser cannot return cookies to Studio).");
+#else
                     // Sync with HTTP layer: Curl will be using the saved cookie file if any, to login!
 					result = authenticateWebKitFromHttp();
 					if (!result)
@@ -127,6 +140,7 @@ bool AuthenticationHelper::verifyUserAndAuthenticate(int timeOutTime)
 						deAuthenticateHttpLayer();
 						result = false;
 					}
+#endif
                 }
 
                 break;
@@ -367,7 +381,12 @@ bool AuthenticationHelper::eventFilter(QObject * watched, QEvent * evt)
 			// if no cookies, just deauthenticate http layer too
 			else
 			{
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 				deAuthenticateWebKitLayer();
+#endif
+				// Linux: no WebKit layer to de-authenticate
+				// (docs/linux-webview.md); HTTP authentication
+				// stands on its own and is left untouched here.
 			}
 
 #if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
@@ -430,8 +449,14 @@ void AuthenticationHelper::authenticateUserAsync(const QString& url, const QStri
 		m_HttpAuthenticationFuture = QtConcurrent::run(this, &AuthenticationHelper::authenticateHttpSession, authenticationUrl);
 		m_HttpAuthenticationFutureWatcher.setFuture(m_HttpAuthenticationFuture);
 
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 		m_QtWebkitAuthenticationFuture = QtConcurrent::run(this, &AuthenticationHelper::authenticateQtWebkitSession, authenticationUrl);
 		m_QtWebkitAuthenticationFutureWatcher.setFuture(m_QtWebkitAuthenticationFuture);
+#endif
+		// Linux: no QtWebKit session is launched -- the web
+		// view is the system browser, which cannot return
+		// cookies to Studio (docs/linux-webview.md). The HTTP
+		// session above is the authentication that stands.
 	}
 	else
 	{
@@ -683,6 +708,12 @@ void AuthenticationHelper::waitForHttpAuthentication()
 
 void AuthenticationHelper::waitForQtWebkitAuthentication() 
 {
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
 	if (m_QtWebkitAuthenticationFutureWatcher.isRunning())
 		m_QtWebkitAuthenticationFutureWatcher.waitForFinished();
+#endif
+	// Linux: no QtWebKit authentication is ever launched
+	// (docs/linux-webview.md), so there is nothing to wait
+	// for. The entry point stays so callers need no fence;
+	// it does not pretend a web session was authenticated.
 }
