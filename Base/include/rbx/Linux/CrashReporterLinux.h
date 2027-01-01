@@ -30,14 +30,21 @@
 //
 // Scope is deliberately narrow. Only the fatal synchronous signals
 // are handled (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT). SIGPIPE,
-// SIGTERM and graceful-shutdown policy are Phase 26; wiring install
-// into the Studio/client entry points is Phase 58/71 work owned by
-// those fronts. Until then this is compiled into the Base object
-// library and proven by a deliberate-crash harness, not yet called.
+// SIGTERM and graceful-shutdown policy are Phase 26. The Studio
+// entry point (RobloxStudio/main.cpp) installs this first thing in
+// main() on RBX_LINUX; wiring the client shell is Phase 58 work.
 
 #if (defined(RBX_LINUX) || defined(__linux__)) && !defined(__ANDROID__)
 
 #include <string>
+
+// The root build compiles UNIX targets with -fvisibility=hidden and
+// the reporter reaches the Studio executable through the shared
+// roblox library (Base objects), so these four entry points need
+// default visibility or the executable cannot link them. Guarded to
+// the same Linux fence as the rest of the header; nothing here is
+// declared on Windows/macOS/Android.
+#define RBX_CRASH_LINUX_API __attribute__((visibility("default")))
 
 namespace RBX
 {
@@ -53,22 +60,22 @@ namespace Linux
 /// (errno = EALREADY) or when the file cannot be opened (errno from
 /// open()). Installing overrides any previous handler for the fatal
 /// signals, including SIG_IGN; uninstall() restores what was there.
-bool install(const std::string& logFilePath);
+RBX_CRASH_LINUX_API bool install(const std::string& logFilePath);
 
 /// install() with the log at "<xdg state dir>/<appName>/crash.log",
 /// creating the app state directory (0700) via the Phase 23 XDG
 /// helpers. False when appName is not a valid path component, the
 /// state directory cannot be resolved/created, or the file cannot
 /// be opened; nothing is installed in any of those cases.
-bool installForApp(const std::string& appName);
+RBX_CRASH_LINUX_API bool installForApp(const std::string& appName);
 
 /// True between a successful install() and uninstall().
-bool isInstalled();
+RBX_CRASH_LINUX_API bool isInstalled();
 
 /// Restore the handlers that predated install() and close the log
 /// file. A no-op when not installed. Not async-signal-safe; call it
 /// from normal control flow only.
-void uninstall();
+RBX_CRASH_LINUX_API void uninstall();
 
 } // namespace Linux
 } // namespace Crash
