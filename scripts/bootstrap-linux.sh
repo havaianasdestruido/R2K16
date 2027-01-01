@@ -76,7 +76,11 @@ check_tools() {
     if command -v "$t" >/dev/null 2>&1; then say "  ok      $t $($t --version 2>/dev/null | head -1)"
     else say "  MISSING $t"; miss=1; fi
   done
-  for pc in openssl libcurl sdl2 zlib tbb openal sndfile egl gl x11; do
+  # libpng/freetype2/fontconfig included: GraphicsDeps.cmake (Phase 13)
+  # fails configure without them, so --check must probe them too --
+  # it installed them for a while without ever checking, which let
+  # --check report "all present" on a machine configure would reject.
+  for pc in openssl libcurl sdl2 zlib tbb openal sndfile egl gl x11 libpng freetype2 fontconfig; do
     if pkg-config --exists "$pc" 2>/dev/null; then say "  ok      pkg-config $pc $(pkg-config --modversion "$pc" 2>/dev/null)"
     else say "  MISSING pkg-config $pc"; miss=1; fi
   done
