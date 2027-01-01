@@ -132,6 +132,17 @@ if(RBX_LINUX)
   # it and keeps its vendored/contrib paths (see
   # docs/linux-graphics-deps.md).
   include(GraphicsDeps)
+  # Crash reporting (Phase 17): Linux uses the glibc backtrace
+  # reporter in Base (CrashReporterLinux.cpp), not Breakpad -- the
+  # contrib Breakpad is a 2014 Android build and no system package
+  # is bootstrapped. Including the module here, in root scope like
+  # the other dependencies, prints the Phase 17 configure report
+  # line and sets RBX_CRASH_LINK_LIBRARIES (empty: execinfo is in
+  # libc) for the aggregation below, without ever forming the
+  # Android contrib paths on Linux. Android keeps including
+  # Breakpad in its own block further down, unchanged.
+  # See docs/linux-crash-reporting.md.
+  include(Breakpad)
 endif()
 if(RBX_LINUX AND NOT ANDROID)
   # Desktop OpenGL for the roblox link line, as the OpenGL::GL imported
@@ -342,7 +353,8 @@ if(UNIX)
       ${RBX_X11_LINK_LIBRARIES}
       ${RBX_THREADS_LINK_LIBRARIES}
       ${RBX_DL_LINK_LIBRARIES}
-      ${RBX_RT_LINK_LIBRARIES})
+      ${RBX_RT_LINK_LIBRARIES}
+      ${RBX_CRASH_LINK_LIBRARIES})
   else()
     set(DEPENDENCIES "${DEPENDENCIES} -lGLESv2")
   endif(ANDROID)
