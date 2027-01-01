@@ -120,6 +120,18 @@
 #include "Util/RobloxGoogleAnalytics.h"
 #include "StudioDeviceEmulator.h"
 
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+// Native ribbon backend only (RBX_STUDIO_RIBBON=native, Qt 6):
+// the toolbar itself plus the Studio services its host hooks
+// bind. None of these headers is needed by, or included into,
+// the qtitan/Windows/macOS builds.
+#include <QStandardPaths>
+
+#include "NativeToolBar.h"
+#include "NameValueStoreManager.h"
+#include "PluginAction.h"
+#endif
+
 FASTFLAGVARIABLE(StudioCheckForUpgradeEnabled, false)
 FASTFLAGVARIABLE(StudioSeparateActionByActivationMethod, false)
 FASTFLAGVARIABLE(StudioFixMacStartPage, false)
@@ -1472,9 +1484,18 @@ void RobloxMainWindow::updateRecentFilesUI()
 {
 	if (isRibbonStyle())
 	{
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+		// The system menu's Recent Files submenu is the native
+		// equivalent of RibbonPageSystemRecentFileList; the
+		// classic recentOpenedFiles actions do not exist in the
+		// ribbon layout (setupSlots leaves them NULL there).
+		if (m_pNativeToolBar)
+			m_pNativeToolBar->setRecentFiles(getRecentFiles());
+#else
 		RibbonPageSystemRecentFileList* pRecentFileList = findChild<RibbonPageSystemRecentFileList*>("recentFileList");
 		if (pRecentFileList)
 			pRecentFileList->updateRecentFileActions(getRecentFiles());
+#endif
 	}
 	else
 	{
@@ -1521,9 +1542,126 @@ void RobloxMainWindow::updateRecentFilesList(const QStringList& files)
 
 void RobloxMainWindow::updateInternalWidgetsState(QAction* pAction, bool enabledState,bool checkedState)
 {
-	if (isRibbonStyle())
-		RobloxRibbonMainWindow::updateInternalWidgetsState(pAction, enabledState, checkedState);
+	if (!isRibbonStyle())
+		return;
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	if (m_pNativeToolBar)
+		m_pNativeToolBar->updateInternalWidgetsState(pAction, enabledState, checkedState);
+#else
+	RobloxRibbonMainWindow::updateInternalWidgetsState(pAction, enabledState, checkedState);
+#endif
 }
+
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+// Recent-files / current-directory state for the native base
+// class. Semantics and settings keys are
+// RobloxRibbonMainWindow::getRecentFiles / setCurrentDirectory /
+// updateRecentFile / getDefaultSavePath exactly, so a place
+// opened under one backend shows up under the other; only the
+// Qt 6 spelling of the documents folder differs
+// (QDesktopServices::storageLocation was removed in Qt 5).
+// The qtitan/IDE builds keep using the base-class versions and
+// never compile this block.
+
+QString RobloxMainWindow::getDefaultSavePath()
+{
+	QString doc_path = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+	QDir(doc_path).mkdir("ROBLOX");
+	return doc_path + "/ROBLOX";
+}
+
+QStringList RobloxMainWindow::getRecentFiles() const
+{
+	return RobloxSettings().value("rbxRecentFiles").toStringList();
+}
+
+void RobloxMainWindow::setCurrentDirectory(const QString& path)
+{
+	QString newPath = path;
+	QFileInfo info(newPath);
+
+	// if it's a file, get the path
+	if (info.isFile())
+		newPath = info.absolutePath();
+	else
+		newPath = info.absoluteFilePath();
+
+	// if empty or doesn't exist, get the default path
+	if (newPath.isEmpty() || !QDir(newPath).exists())
+		newPath = getDefaultSavePath();
+
+	// don't change to the auto-save path
+	if (newPath == AuthoringSettings::singleton().autoSaveDir.absolutePath())
+		return;
+
+	m_LastDirectory = newPath;
+	QDir::setCurrent(m_LastDirectory);
+
+	// save into settings
+	RobloxSettings().setValue("rbxl_last_directory", m_LastDirectory);
+}
+
+void RobloxMainWindow::updateRecentFile(const QString& fileName)
+{
+	//update the recent files
+	if (!fileName.isEmpty()
+		&& (fileName.endsWith(".rbxl", Qt::CaseInsensitive) || fileName.endsWith(".rbxlx", Qt::CaseInsensitive))
+		&& !(fileName.endsWith("visit.rbxl", Qt::CaseSensitive))
+		&& !(fileName.endsWith("server.rbxl", Qt::CaseSensitive)))
+	{
+		RobloxSettings settings;
+		QStringList files = getRecentFiles();
+		files.removeAll(fileName);
+
+		QFileInfo fileInfo(fileName);
+		bool bFileExists = fileInfo.exists();
+		if (bFileExists && !files.contains(fileName))
+			files.prepend(fileName);
+
+		// if it exceeds max limit then remove last
+		while (files.size() > MAX_RECENT_FILES)
+			files.removeLast();
+
+		// update settings
+		settings.setValue("rbxRecentFiles", files);
+
+		updateRecentFilesUI();
+
+		if (bFileExists)
+			setCurrentDirectory(fileName);
+	}
+}
+
+void RobloxMainWindow::toggleRibbonMinimize()
+{
+	// Ribbon minimize collapsed the ribbon to its tab strip.
+	// The native equivalent hides the current page toolbar and
+	// leaves the page selector plus quick-access toolbars, so
+	// the layout choice stays reachable; toggling again shows
+	// the current page. No-op in the classic layout, where
+	// there is no page toolbar to collapse.
+	if (!m_pNativeToolBar || !m_pNativeToolBar->isBuilt())
+		return;
+
+	const QList<QToolBar*> pages = m_pNativeToolBar->pageToolBars();
+	bool anyVisible = false;
+	for (QList<QToolBar*>::const_iterator iter = pages.constBegin(); iter != pages.constEnd(); ++iter)
+	{
+		if ((*iter)->isVisible())
+			anyVisible = true;
+	}
+
+	if (anyVisible)
+	{
+		for (QList<QToolBar*>::const_iterator iter = pages.constBegin(); iter != pages.constEnd(); ++iter)
+			(*iter)->setVisible(false);
+	}
+	else
+	{
+		m_pNativeToolBar->setCurrentPage(m_pNativeToolBar->currentPage());
+	}
+}
+#endif // RBX_STUDIO_RIBBON_NATIVE
 
 #define COPYRIGHT_PREFIX 0xA9
 
