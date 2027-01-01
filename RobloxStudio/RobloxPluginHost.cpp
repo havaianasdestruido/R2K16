@@ -127,9 +127,12 @@ void* RobloxPluginHost::createToolbar(const std::string& name)
 
 	if (mainWindow.isRibbonStyle())
 	{
-		if (name == TerrainToolbarName.toStdString())
+		// Adoption can have failed (init() logs the named error);
+		// never hand the plugin toolbar id 0 -- fall through and
+		// give it a real toolbar of its own instead.
+		if (name == TerrainToolbarName.toStdString() && m_TerrainToolbarID)
 			return (void*)m_TerrainToolbarID;
-		else if (name == TransformToolbarName.toStdString())
+		else if (name == TransformToolbarName.toStdString() && m_TransformToolbarID)
 			return (void*)m_TransformToolbarID;
 	}
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
@@ -350,9 +353,11 @@ void RobloxPluginHost::onShowToolbar(int toolbarID, bool show)
 
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
-	if ( mainWindow.isRibbonStyle() )
+	if ( mainWindow.isRibbonStyle() && m_RibbonGroupMap.contains(toolbarID) )
 	{
-		RibbonGroup* group = m_RibbonGroupMap[toolbarID];
+		RibbonGroup* group = m_RibbonGroupMap.value(toolbarID);
+		if ( !group )
+			return;
 
 		group->setVisible(show);
 		// make sure we set the property so it can be used to correctly update the status in ribbon bar
@@ -363,7 +368,9 @@ void RobloxPluginHost::onShowToolbar(int toolbarID, bool show)
 	else
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
-        QToolBar* toolbar = m_ToolBarMap[toolbarID];
+        QToolBar* toolbar = m_ToolBarMap.value(toolbarID);
+        if ( !toolbar )
+            return;
         toolbar->setVisible(show);
         // Keep the actionState() visibility property in step, as
         // the ribbon branch does for its group actions.
@@ -414,9 +421,11 @@ void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
     
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
-	if ( mainWindow.isRibbonStyle() )
+	if ( mainWindow.isRibbonStyle() && m_RibbonGroupMap.contains(toolbarID) )
 	{
-		RibbonGroup* group = m_RibbonGroupMap[toolbarID];
+		RibbonGroup* group = m_RibbonGroupMap.value(toolbarID);
+		if ( !group )
+			return;
 		group->setEnabled(enable);
 		// make sure we set the property so it can be used to correctly update the status in ribbon bar
 		QList<QAction*> actions = group->actions();
@@ -426,7 +435,9 @@ void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
 	else
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
-        QToolBar* toolbar = m_ToolBarMap[toolbarID];
+        QToolBar* toolbar = m_ToolBarMap.value(toolbarID);
+        if ( !toolbar )
+            return;
         toolbar->setEnabled(enable);
 	}
 }
@@ -459,7 +470,12 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
                 continue;
             }
     
-            RibbonGroup* group = m_RibbonGroupMap[toolbarID];
+            RibbonGroup* group = m_RibbonGroupMap.value(toolbarID);
+            if ( !group )
+            {
+                RBX::StandardOut::singleton()->printf(RBX::MESSAGE_INFO,"Plugin attempting to delete toolbar that does not exist - %i",toolbarID);
+                continue;
+            }
             parent = group;
         }
         else
@@ -471,7 +487,7 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
                 continue;
             }
     
-            QToolBar* toolbar = m_ToolBarMap[toolbarID];
+            QToolBar* toolbar = m_ToolBarMap.value(toolbarID);
             parent = toolbar;
         }
 
@@ -483,15 +499,16 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
 		{		
 			if (toolbarID == m_TransformToolbarID) 
 				continue;
-			RibbonGroup* group = m_RibbonGroupMap[toolbarID];
+			RibbonGroup* group = m_RibbonGroupMap.value(toolbarID);
             m_RibbonGroupMap.remove(toolbarID);
 
-			qobject_cast<Qtitan::RibbonPage*>(group->parentWidget())->removeGroup(group);
+			if ( Qtitan::RibbonPage* page = qobject_cast<Qtitan::RibbonPage*>(group->parentWidget()) )
+				page->removeGroup(group);
 		}
 		else
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 		{
-            QToolBar* toolbar = m_ToolBarMap[toolbarID];
+            QToolBar* toolbar = m_ToolBarMap.value(toolbarID);
             m_ToolBarMap.remove(toolbarID);
 			QMetaObject::invokeMethod(toolbar, "deleteLater", Qt::QueuedConnection);
 		}
@@ -569,6 +586,16 @@ void RobloxPluginHost::onCreateToolbar(int toolbarID,QString name)
 
 		RibbonPage* page = (name == SmoothTerrainToolbarName) ? m_TerrainToolbar : m_PluginsToolbar;
 
+		if ( !page )
+		{
+			RBX::StandardOut::singleton()->printf(RBX::MESSAGE_ERROR,
+				"PluginHostRibbonPageMissing: cannot create plugin toolbar '%s', "
+				"the %s ribbon page was not adopted in init()",
+				qPrintable(name),
+				qPrintable(name == SmoothTerrainToolbarName ? TerrainToolbarName : PluginToolbarName));
+			return;
+		}
+
 		RibbonGroup* group = page->addGroup(name);
 
 		group->setObjectName(name);
@@ -639,9 +666,11 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
-	if ( mainWindow.isRibbonStyle() )
+	if ( mainWindow.isRibbonStyle() && m_RibbonGroupMap.contains(toolbarID) )
 	{
-		Qtitan::RibbonGroup* pGroup = m_RibbonGroupMap[toolbarID];
+		Qtitan::RibbonGroup* pGroup = m_RibbonGroupMap.value(toolbarID);
+		if ( !pGroup )
+			return;
         action = new PluginAction(text,pGroup);
 		if (mainWindow.ribbonBar())
 			action->setFont(mainWindow.ribbonBar()->font());
@@ -652,7 +681,9 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 	else
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
-	    QToolBar* pToolbar = m_ToolBarMap[toolbarID];
+	    QToolBar* pToolbar = m_ToolBarMap.value(toolbarID);
+	    if ( !pToolbar )
+	        return;
         action = new PluginAction(text,pToolbar);
 	    pToolbar->addAction(action);
 	    // actionState() reads this property; the ribbon branch
@@ -694,7 +725,7 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
 		// QTitanRibbon doesn't recalculate group width, make sure we force the width recalculation
-		Qtitan::RibbonGroup* pGroup = m_RibbonGroupMap[toolbarID];
+		Qtitan::RibbonGroup* pGroup = m_RibbonGroupMap.value(toolbarID);
 		if (pGroup)
 		{
 			pGroup->recalcWidths();
@@ -1259,66 +1290,53 @@ void RobloxPluginHost::init()
 	{
 		RobloxQuickAccessConfig::singleton().setPluginHostInitialized(true);
 
+		if ( !mainWindow.ribbonBar() )
+		{
+			RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR,
+				"PluginHostRibbonAdoptionUnavailable: ribbon layout without a "
+				"ribbon bar; Terrain/Transform adoption skipped, plugins get "
+				"their own toolbars");
+			return;
+		}
+
 		if ( !m_PluginsToolbar )
 			m_PluginsToolbar = mainWindow.ribbonBar()->findChild<RibbonPage*>(PluginToolbarName);
+		if ( !m_PluginsToolbar )
+			RBX::StandardOut::singleton()->printf(RBX::MESSAGE_ERROR,
+				"PluginHostRibbonPageMissing: no '%s' ribbon page; plugin "
+				"toolbar creation will fail by name until it exists",
+				qPrintable(PluginToolbarName));
 
-		if ( !m_TerrainToolbar )
+		// Terrain and Transform adoption are independent: the old
+		// code nested Transform inside the Terrain-page search, so
+		// a missing Terrain page (or a second init()) silently
+		// skipped Transform forever, and a missing group left the
+		// toolbar id 0 with no diagnostic.
+		if ( !m_TerrainToolbarID )
 		{
-            const int pagesCount = mainWindow.ribbonBar()->getPageCount();
-			for ( int i = 0 ; i < pagesCount ; ++i )
+			const int pagesCount = mainWindow.ribbonBar()->getPageCount();
+			for ( int i = 0 ; i < pagesCount && !m_TerrainToolbarID ; ++i )
 			{
-                RibbonPage* page = mainWindow.ribbonBar()->getPage(i);
-                if ( page->objectName() != TerrainToolbarName )
-                    continue;
+				RibbonPage* page = mainWindow.ribbonBar()->getPage(i);
+				if ( !page || page->objectName() != TerrainToolbarName )
+					continue;
 
-                m_TerrainToolbar = page;
+				m_TerrainToolbar = page;
 
-				const QList<RibbonGroup*> ribbonGroups = mainWindow.ribbonBar()->getPage(i)->findChildren<RibbonGroup*>();
-                for (int j = 0; j < ribbonGroups.count(); j++)
-			    {
-                    RibbonGroup* group = ribbonGroups[j];
-                    if ( group->objectName() != TerrainToolbarName )
-                        continue;
-
-                    m_TerrainToolbarID = m_NextID++;
-                    m_RibbonGroupMap[m_TerrainToolbarID] = group;
-
-                    const QList<QAction*>& actions = group->actions();
-                    for ( int k = 0 ; k < actions.size() ; ++k )
-                    {                        
-                        QAction* action = actions[k];
-                        const int actionID = m_NextID++;
-
-                        m_ActionMap[actionID] = action;
-                        m_TextActionMap[action->text()] = actionID;
-
-                        action->setCheckable(true);
-                        action->setData(actionID);
-
-						if (action->text() == "Convert To Smooth")
-						{
-							m_ConvertToSmoothID = actionID;
-						}
-
-                        connect(action,SIGNAL(triggered()),this,SLOT(handlePluginAction()));
-                    }
-                }
-            }
-
-			if (RibbonPage* page = mainWindow.ribbonBar()->findChild<RibbonPage*>("Model"))
-			{
-				if (RibbonGroup* group = page->findChild<RibbonGroup*>("Tools"))
+				const QList<RibbonGroup*> ribbonGroups = page->findChildren<RibbonGroup*>();
+				for (int j = 0; j < ribbonGroups.count(); j++)
 				{
-					m_TransformToolbarID = m_NextID++;
-					m_RibbonGroupMap[m_TransformToolbarID] = group;
-					
+					RibbonGroup* group = ribbonGroups[j];
+					if ( group->objectName() != TerrainToolbarName )
+						continue;
+
+					m_TerrainToolbarID = m_NextID++;
+					m_RibbonGroupMap[m_TerrainToolbarID] = group;
+
 					const QList<QAction*>& actions = group->actions();
-					for (int k = 0; k < actions.size(); ++k)
+					for ( int k = 0 ; k < actions.size() ; ++k )
 					{
 						QAction* action = actions[k];
-						if (action->objectName() != TransformToolbarName)
-							continue;
-
 						const int actionID = m_NextID++;
 
 						m_ActionMap[actionID] = action;
@@ -1327,10 +1345,62 @@ void RobloxPluginHost::init()
 						action->setCheckable(true);
 						action->setData(actionID);
 
-						connect(action, SIGNAL(triggered()),this,SLOT(handlePluginAction()));
+						if (action->text() == "Convert To Smooth")
+							m_ConvertToSmoothID = actionID;
+
+						connect(action,SIGNAL(triggered()),this,SLOT(handlePluginAction()));
+					}
+				}
+			}
+			if ( !m_TerrainToolbarID )
+				RBX::StandardOut::singleton()->printf(RBX::MESSAGE_ERROR,
+					"PluginHostTerrainAdoptionUnavailable: no '%s' group on the "
+					"'%s' ribbon page; a plugin asking for a Terrain toolbar "
+					"gets its own toolbar and the Convert To Smooth cloud-edit "
+					"guard stays off",
+					qPrintable(TerrainToolbarName), qPrintable(TerrainToolbarName));
+		}
+
+		if ( !m_TransformToolbarID )
+		{
+			RibbonGroup* group = NULL;
+			if (RibbonPage* page = mainWindow.ribbonBar()->findChild<RibbonPage*>("Model"))
+				group = page->findChild<RibbonGroup*>("Tools");
+
+			QAction* transformAction = NULL;
+			if ( group )
+			{
+				const QList<QAction*>& actions = group->actions();
+				for (int k = 0; k < actions.size(); ++k)
+				{
+					if (actions[k]->objectName() == TransformToolbarName)
+					{
+						transformAction = actions[k];
 						break;
 					}
 				}
+			}
+
+			if ( group && transformAction )
+			{
+				m_TransformToolbarID = m_NextID++;
+				m_RibbonGroupMap[m_TransformToolbarID] = group;
+
+				const int actionID = m_NextID++;
+				m_ActionMap[actionID] = transformAction;
+				m_TextActionMap[transformAction->text()] = actionID;
+
+				transformAction->setCheckable(true);
+				transformAction->setData(actionID);
+
+				connect(transformAction, SIGNAL(triggered()), this, SLOT(handlePluginAction()));
+			}
+			else
+			{
+				RBX::StandardOut::singleton()->print(RBX::MESSAGE_ERROR,
+					"PluginHostTransformAdoptionUnavailable: no 'Transform' "
+					"action in the Model page 'Tools' group; a plugin asking "
+					"for a Transform toolbar gets its own toolbar");
 			}
 		}
 	}
@@ -1342,7 +1412,7 @@ void RobloxPluginHost::removeActionsFromMap(QObject* parent)
 	QMap<int,QAction*>::iterator iter = m_ActionMap.begin();
 	while ( iter != m_ActionMap.end() )
 	{
-		if ( iter.value()->parent() == parent )
+		if ( iter.value() && iter.value()->parent() == parent )
 			iter = m_ActionMap.erase(iter);
 		else
 			++iter;
@@ -1352,7 +1422,7 @@ void RobloxPluginHost::removeActionsFromMap(QObject* parent)
 #if !defined(RBX_STUDIO_RIBBON_NATIVE)
 void RobloxPluginHost::handleTerrainRibbonGroupDeletion()
 {
-	RibbonGroup* group = m_RibbonGroupMap[m_TerrainToolbarID];
+	RibbonGroup* group = m_RibbonGroupMap.value(m_TerrainToolbarID);
 	if (!group)
 		return;
 
@@ -1376,15 +1446,14 @@ QString RobloxPluginHost::getToolbarName(int id) const
 
 	if (mainWindow.isRibbonStyle())
 	{
-		RibbonGroup* group = m_RibbonGroupMap[id];
+		RibbonGroup* group = m_RibbonGroupMap.value(id);
 
         if (group)
             return group->objectName();
     }
-    else
 #endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
     {
-        QToolBar* toolbar = m_ToolBarMap[id];
+        QToolBar* toolbar = m_ToolBarMap.value(id);
 
         if (toolbar)
             return toolbar->objectName();
