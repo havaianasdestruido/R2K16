@@ -118,7 +118,9 @@
 #include "AutoSaveDialog.h"
 #include "InsertServiceDialog.h"
 #include "StudioIntellesense.h"
+#ifndef RBX_LINUX
 #include "RobloxWebDoc.h"
+#endif
 #include "RbxWorkspace.h"
 #include "FindDialog.h"
 #include "ScriptTextEditor.h"
@@ -2185,7 +2187,17 @@ void RobloxMainWindow::managePlugins()
 {
 	if (!StudioUtilities::checkNetworkAndUserAuthentication())
 		return;
-	
+
+#ifdef RBX_LINUX
+	// No in-Studio browser document on Linux
+	// (docs/linux-webview.md): plugin management opens in the
+	// system browser. Studio cannot observe installs made
+	// there, so no refresh is promised; openPluginsFolder()
+	// remains the local path.
+	openUrlInSystemBrowserOrReport(
+		QString("%1/studio/plugins/manage").arg(RobloxSettings::getBaseURL()),
+		"plugin management");
+#else
 	if (!m_managePluginsDoc)
 	{
 		m_managePluginsDoc.reset(new RobloxWebDoc(tr("Plugin Management"), "PluginManagement"));
@@ -2206,10 +2218,20 @@ void RobloxMainWindow::managePlugins()
 	{
         RobloxDocManager::Instance().configureDocWidget(*m_managePluginsDoc);
 	}
+#endif
 }
 
 RobloxWebDoc* RobloxMainWindow::getConfigureWebDoc()
 {
+#ifdef RBX_LINUX
+	// Declared absence: no configure web doc exists on Linux
+	// (docs/linux-webview.md). Callers must null-check, exactly
+	// as getOrCreateDoc(BROWSER) callers already do; returning
+	// a fake doc would be a stub.
+	RBX::StandardOut::singleton()->printf(RBX::MESSAGE_ERROR,
+		"Configure web doc is unavailable on Linux: no embedded web view");
+	return NULL;
+#else
 	if (!m_configureGameDoc)
 	{
 		m_configureGameDoc.reset(new RobloxWebDoc(tr("Configure"), "GameEntityConfigure"));
@@ -2224,14 +2246,18 @@ RobloxWebDoc* RobloxMainWindow::getConfigureWebDoc()
 	}
 
 	return m_configureGameDoc.get();
+#endif
 }
 
 void RobloxMainWindow::closeConfigureWebDoc()
 {
+#ifndef RBX_LINUX
 	if (m_configureGameDoc)
 	{
 		requestDocClose(m_configureGameDoc.get());
 	}
+#endif
+	// Linux: getConfigureWebDoc() returned NULL, nothing to close.
 }
 
 void RobloxMainWindow::openObjectBrowser(bool checked)

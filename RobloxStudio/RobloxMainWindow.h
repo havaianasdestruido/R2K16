@@ -78,6 +78,9 @@ class RobloxSettingsDialog;
 class RobloxDiagnosticsView;
 class RobloxScriptReview;
 class RobloxTaskScheduler;
+// Forward declaration stays unconditional: getConfigureWebDoc()
+// keeps its signature on every platform and returns NULL on
+// Linux, where no RobloxWebDoc exists (docs/linux-webview.md).
 class RobloxWebDoc;
 class InsertObjectWidget;
 class InsertServiceDialog;
@@ -404,8 +407,14 @@ private:
     RBX::BaldPtr<QSplashScreen>                 m_splashScreen;
 
     RobloxPluginHost*                m_pPluginHost;
+#ifndef RBX_LINUX
+	// scoped_ptr needs the complete type where ~RobloxMainWindow
+	// destroys these, and RobloxWebDoc.h is not included on
+	// Linux -- so the members themselves are fenced, not just
+	// their uses.
 	boost::scoped_ptr<RobloxWebDoc>  m_managePluginsDoc;
 	boost::scoped_ptr<RobloxWebDoc>  m_configureGameDoc;
+#endif
 #ifndef RBX_LINUX
 	WebDialog*                       m_publishGameDialog;
 #endif
@@ -459,7 +468,9 @@ private:
     // TODO - fix this, friends bad
 	friend class RbxWorkspace;
 	friend class ShutdownClientVerb;
+#ifndef RBX_LINUX
 	friend class RobloxBrowser;
+#endif
 public:
 	PersistentVariable m_editScriptActions, m_mouseActions, m_inserts;
 };
