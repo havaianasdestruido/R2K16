@@ -30,12 +30,13 @@ say "distro: $DISTRO (package manager: $PM)"
 # --- package lists per manager ------------------------------------------
 # Mirrors what the CMake modules look for: Boost (no signals/system
 # component), OpenSSL, libcurl, SDL2, zlib, oneTBB, OpenAL Soft
-# (Phase 15), EGL/GL/X11 (ContextGLLinux), png/freetype/fontconfig.
+# (Phase 15), EGL/GL/X11 (ContextGLLinux), png/freetype/fontconfig, libsndfile >= 1.1.0 (SndFile.cmake,
+# the OpenAL backend's decoder; without it configure dies in SndFile).
 case "$PM" in
-  apt)    PKGS="build-essential cmake ninja-build pkg-config git libboost-all-dev libssl-dev libcurl4-openssl-dev libsdl2-dev zlib1g-dev libtbb-dev libopenal-dev libgl1-mesa-dev libegl1-mesa-dev libx11-dev libpng-dev libfreetype-dev libfontconfig1-dev" ;;
-  dnf)    PKGS="gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config git boost-devel openssl-devel libcurl-devel SDL2-devel zlib-devel tbb-devel openal-soft-devel mesa-libGL-devel mesa-libEGL-devel libX11-devel libpng-devel freetype-devel fontconfig-devel" ;;
-  pacman) PKGS="base-devel cmake ninja pkgconf git boost openssl curl sdl2 zlib onetbb openal mesa libglvnd libx11 libpng freetype2 fontconfig" ;;
-  zypper) PKGS="gcc gcc-c++ make cmake ninja pkg-config git libboost_headers-devel libboost_system-devel libopenssl-devel libcurl-devel libSDL2-devel zlib-devel tbb-devel openal-soft-devel Mesa-libGL-devel Mesa-libEGL-devel libX11-devel libpng16-devel freetype2-devel fontconfig-devel" ;;
+  apt)    PKGS="build-essential cmake ninja-build pkg-config git libboost-all-dev libssl-dev libcurl4-openssl-dev libsdl2-dev zlib1g-dev libtbb-dev libopenal-dev libsndfile1-dev libgl1-mesa-dev libegl1-mesa-dev libx11-dev libpng-dev libfreetype-dev libfontconfig1-dev" ;;
+  dnf)    PKGS="gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config git boost-devel openssl-devel libcurl-devel SDL2-devel zlib-devel tbb-devel openal-soft-devel libsndfile-devel mesa-libGL-devel mesa-libEGL-devel libX11-devel libpng-devel freetype-devel fontconfig-devel" ;;
+  pacman) PKGS="base-devel cmake ninja pkgconf git boost openssl curl sdl2 zlib onetbb openal libsndfile mesa libglvnd libx11 libpng freetype2 fontconfig" ;;
+  zypper) PKGS="gcc gcc-c++ make cmake ninja pkg-config git libboost_headers-devel libboost_system-devel libopenssl-devel libcurl-devel libSDL2-devel zlib-devel tbb-devel openal-soft-devel libsndfile-devel Mesa-libGL-devel Mesa-libEGL-devel libX11-devel libpng16-devel freetype2-devel fontconfig-devel" ;;
 esac
 
 # --- check mode ----------------------------------------------------------
@@ -45,7 +46,7 @@ check_tools() {
     if command -v "$t" >/dev/null 2>&1; then say "  ok      $t $($t --version 2>/dev/null | head -1)"
     else say "  MISSING $t"; miss=1; fi
   done
-  for pc in openssl libcurl sdl2 zlib tbb openal egl gl x11; do
+  for pc in openssl libcurl sdl2 zlib tbb openal sndfile egl gl x11; do
     if pkg-config --exists "$pc" 2>/dev/null; then say "  ok      pkg-config $pc $(pkg-config --modversion "$pc" 2>/dev/null)"
     else say "  MISSING pkg-config $pc"; miss=1; fi
   done
