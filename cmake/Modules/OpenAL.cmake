@@ -83,7 +83,8 @@ if(_rbx_audio_backend STREQUAL "fmod")
   message(FATAL_ERROR
     "RBX_AUDIO_BACKEND=fmod with RBX_FMOD_SDK_PATH=${RBX_FMOD_SDK_PATH} "
     "is not wired yet: the code pins FMOD 0x00010702 "
-    "(App/include/util/SoundService.h) and no FMOD 2.x port exists. "
+    "(App/util/SoundBackendFmod.cpp; FMOD left the public "
+    "SoundService.h header in wave 5) and no FMOD 2.x port exists. "
     "Use -DRBX_AUDIO_BACKEND=openal (default) or =none.")
 endif()
 
