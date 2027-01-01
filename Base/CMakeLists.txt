@@ -78,7 +78,22 @@ list(APPEND HEADERS include/SelectState.h)
 list(APPEND HEADERS include/CPUCount.h)
 list(APPEND HEADERS include/RbxAssert.h)
 
-list(APPEND SOURCES ../ClientShared/Mobile/CookiesEngine.cpp)
+# CookiesEngine: exactly one implementation reaches the roblox link.
+# Desktop Linux gets the real file-backed implementation (Phase 55 file
+# step: XDG owner-only storage, ClientShared/Linux/CookiesEngine.cpp)
+# instead of the Mobile stub, whose every operation silently returned
+# empty/-1. Every other platform keeps the Mobile stub in the same
+# position in SOURCES, so its build inputs are unchanged. The
+# ClientShared OBJECT library (linked into roblox by the root file on
+# Linux) therefore must not also compile Linux/CookiesEngine.cpp, or
+# the link gets duplicate CookiesEngine symbols; it carries only
+# SDLGameController.cpp. convert_s2w/convert_w2s come from
+# ClientShared/format_string.cpp, appended just below.
+if(RBX_LINUX)
+  list(APPEND SOURCES ../ClientShared/Linux/CookiesEngine.cpp)
+else()
+  list(APPEND SOURCES ../ClientShared/Mobile/CookiesEngine.cpp)
+endif()
 list(APPEND SOURCES ../ClientShared/SimpleJSON.cpp)
 list(APPEND SOURCES ../ClientShared/format_string.cpp)
 

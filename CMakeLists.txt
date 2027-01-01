@@ -348,6 +348,10 @@ endif()
 if(RBX_LINUX)
   # ClientShared is an OBJECT library only on Linux (ClientShared/
   # CMakeLists.txt): just SDLGameController.cpp, the SDL2 gamepad glue.
+  # CookiesEngine is not in it: Base compiles the Linux implementation
+  # (ClientShared/Linux/CookiesEngine.cpp) on RBX_LINUX instead of the
+  # Mobile stub, so exactly one CookiesEngine reaches this link and
+  # adding it to ClientShared too would duplicate its symbols.
   # Its include dirs come from include(App) + include(SDL2) in that
   # directory (and the root include(SDL2) above), and the system SDL2
   # itself is already on the roblox link line via
