@@ -28,10 +28,16 @@ elseif(RBX_LINUX)
   list(APPEND HEADERS include/rbx/Linux/SystemUtilLinux.h)
   list(APPEND HEADERS include/rbx/Linux/XdgPathsLinux.h)
   list(APPEND HEADERS include/rbx/Linux/SettingsLinux.h)
+  list(APPEND HEADERS include/rbx/Linux/CrashReporterLinux.h)
 
   list(APPEND SOURCES rbx/Linux/SystemUtil.cpp)
   list(APPEND SOURCES rbx/Linux/XdgPaths.cpp)
   list(APPEND SOURCES rbx/Linux/Settings.cpp)
+  # Phase 17 native crash reporting (backtrace fallback, no
+  # Breakpad on Linux; docs/linux-crash-reporting.md). Compiled
+  # into Base so the roblox shared library carries it; installing
+  # the handler is entry-point work (Phase 58/71), not done here.
+  list(APPEND SOURCES rbx/Linux/CrashReporterLinux.cpp)
 endif(ANDROID)
 
 list(APPEND HEADERS include/HardwareInfo.h)
