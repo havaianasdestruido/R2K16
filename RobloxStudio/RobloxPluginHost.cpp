@@ -3,6 +3,16 @@
  * Copyright (c) 2013 ROBLOX Corp. All rights reserved.
  */
 
+// Ribbon backends (docs/linux-ribbon.md, docs/linux-plugin-host.md):
+// RBX_STUDIO_RIBBON_NATIVE (Linux default) has no QTitanRibbon, so
+// every ribbon-group branch below is fenced behind
+// !defined(RBX_STUDIO_RIBBON_NATIVE) and plugin toolbars take the
+// QToolBar path the classic UI style always used. The qtitan Linux
+// build and the Windows/macOS IDE builds never define that macro
+// and keep the runtime isRibbonStyle() choice exactly as before.
+// Note isRibbonStyle() stays true for the native ribbon layout
+// (RobloxMainWindow.h), so it must never gate Qtitan types here.
+
 #include "stdafx.h"
 #include "RobloxPluginHost.h"
 
@@ -61,9 +71,13 @@ FASTFLAG(StudioEnableGameAnimationsTab)
 FASTFLAGVARIABLE(EnableCSGScripting, true)
 FASTFLAGVARIABLE(StudioDisableToolbarUpdateOnButtonActive, false)
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString PluginToolbarName = "Plugins";
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString TerrainToolbarName = "Terrain";
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString TransformToolbarName = "Transform";
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 static const QString SmoothTerrainToolbarName = "Smooth Terrain";
 
 int RobloxPluginHost::m_NextID = 1;
@@ -81,8 +95,15 @@ static const char* kIsVisible = "isVisible";
 
 RobloxPluginHost::RobloxPluginHost(QObject* pParent)
     : QObject(pParent),
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
       m_PluginsToolbar(NULL),
       m_TerrainToolbar(NULL),
+#endif
+      // 0 = no adopted ribbon toolbar; init() assigns real ids in
+      // the qtitan backend. These were uninitialized before, which
+      // the native backend (no adoption) would have read.
+      m_TerrainToolbarID(0),
+      m_TransformToolbarID(0),
 	  m_ConvertToSmoothID(0)
 {
     RBX::PluginManager::singleton()->setStudioHost(this);
@@ -101,6 +122,7 @@ void RobloxPluginHost::setNotifier(RBX::IHostNotifier *notifier)
 
 void* RobloxPluginHost::createToolbar(const std::string& name)
 {
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
 	if (mainWindow.isRibbonStyle())
@@ -110,6 +132,7 @@ void* RobloxPluginHost::createToolbar(const std::string& name)
 		else if (name == TransformToolbarName.toStdString())
 			return (void*)m_TransformToolbarID;
 	}
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
     int toolbarID = m_NextID++;
 
@@ -131,6 +154,7 @@ void* RobloxPluginHost::createButton(
 {
     int toolbarID = (int)tbId;
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
 	if (mainWindow.isRibbonStyle() && m_TextActionMap.contains(text.c_str()))
@@ -140,6 +164,7 @@ void* RobloxPluginHost::createButton(
 		else if(toolbarID == m_TransformToolbarID)
 			return (void*)m_TextActionMap[text.c_str()];
 	}
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
     int actionID = m_NextID++;
 
@@ -213,6 +238,7 @@ void RobloxPluginHost::setButtonIconInternal_deprecated(int actionId, QString ic
 
 	QSize scale(16, 16); // default size of icons for SystemMenu UI 
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 	if ( mainWindow.isRibbonStyle() )
 	{
@@ -227,6 +253,7 @@ void RobloxPluginHost::setButtonIconInternal_deprecated(int actionId, QString ic
 			scale = QSize(min, min);
 		}
 	}
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
 	QIcon icon(iconPixmap.scaled(scale));
 	action->setIcon(icon);
@@ -244,6 +271,7 @@ void RobloxPluginHost::setButtonIconInternal(int actionId, QImage image)
 
 	QSize scale(16, 16); // default size of icons for SystemMenu UI 
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 	if ( mainWindow.isRibbonStyle() )
 	{
@@ -258,6 +286,7 @@ void RobloxPluginHost::setButtonIconInternal(int actionId, QImage image)
 			scale = QSize(min, min);
 		}
 	}
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
 	QIcon icon(QPixmap::fromImage(image).scaled(scale));
 	action->setIcon(icon);
@@ -307,7 +336,11 @@ void RobloxPluginHost::disableToolbars(const std::vector<void*>& toolbars, bool 
 
 void RobloxPluginHost::onShowToolbar(int toolbarID, bool show)
 {
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+    if ( !m_ToolBarMap.contains(toolbarID) )
+#else
     if ( !m_ToolBarMap.contains(toolbarID) && !m_RibbonGroupMap.contains(toolbarID) )
+#endif
 	{
 		// only output an error if we're showing a toolbar that is supposed to exist
         if ( show )
@@ -315,6 +348,7 @@ void RobloxPluginHost::onShowToolbar(int toolbarID, bool show)
         return;
 	}
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 	if ( mainWindow.isRibbonStyle() )
 	{
@@ -327,9 +361,15 @@ void RobloxPluginHost::onShowToolbar(int toolbarID, bool show)
 			(*iter)->setProperty(kIsVisible, show);
 	}
 	else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
         QToolBar* toolbar = m_ToolBarMap[toolbarID];
         toolbar->setVisible(show);
+        // Keep the actionState() visibility property in step, as
+        // the ribbon branch does for its group actions.
+        QList<QAction*> actions = toolbar->actions();
+        for (QList<QAction*>::iterator iter = actions.begin(); iter != actions.end(); iter++)
+            (*iter)->setProperty(kIsVisible, show);
 	}
 }
 
@@ -360,7 +400,11 @@ void RobloxPluginHost::onShowToolbars(QVariant toolbarsVariant, bool show)
 
 void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
 {
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+    if ( !m_ToolBarMap.contains(toolbarID) )
+#else
     if ( !m_ToolBarMap.contains(toolbarID) && !m_RibbonGroupMap.contains(toolbarID) )
+#endif
 	{
 		// only output an error if we're showing a toolbar that is supposed to exist
         if ( enable )
@@ -368,6 +412,7 @@ void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
         return;
 	}
     
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 	if ( mainWindow.isRibbonStyle() )
 	{
@@ -379,6 +424,7 @@ void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
 			(*iter)->setEnabled(enable);
 	}
 	else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
         QToolBar* toolbar = m_ToolBarMap[toolbarID];
         toolbar->setEnabled(enable);
@@ -387,19 +433,24 @@ void RobloxPluginHost::onEnableToolbar(int toolbarID, bool enable)
 
 void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
 {
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
     for ( size_t i = 0 ; i < toolbars.size() ; ++i ) 
     {
         int toolbarID = (int)toolbars[i];
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
         if ( mainWindow.isRibbonStyle() && toolbarID == m_TerrainToolbarID )
 		{
 			handleTerrainRibbonGroupDeletion();
             continue;
 		}
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
 		QObject* parent = NULL;
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 		if ( mainWindow.isRibbonStyle() )
 		{
 			if ( !m_RibbonGroupMap.contains(toolbarID) )
@@ -412,6 +463,7 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
             parent = group;
         }
         else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
         {
             if ( !m_ToolBarMap.contains(toolbarID) )
             {
@@ -426,6 +478,7 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
 		// delete all actions in the map that are parented to this toolbar
 		removeActionsFromMap(parent);
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
         if ( mainWindow.isRibbonStyle() )
 		{		
 			if (toolbarID == m_TransformToolbarID) 
@@ -436,6 +489,7 @@ void RobloxPluginHost::deleteToolbars(const std::vector<void*>& toolbars)
 			qobject_cast<Qtitan::RibbonPage*>(group->parentWidget())->removeGroup(group);
 		}
 		else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 		{
             QToolBar* toolbar = m_ToolBarMap[toolbarID];
             m_ToolBarMap.remove(toolbarID);
@@ -506,6 +560,7 @@ void RobloxPluginHost::handlePluginAction()
 
 void RobloxPluginHost::onCreateToolbar(int toolbarID,QString name)
 {
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
 	if ( mainWindow.isRibbonStyle() )
@@ -523,6 +578,7 @@ void RobloxPluginHost::onCreateToolbar(int toolbarID,QString name)
 		m_RibbonGroupMap[toolbarID] = group;
 	}
 	else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
         RBXASSERT(!m_ToolBarMap.contains(toolbarID));
     
@@ -566,7 +622,11 @@ void RobloxPluginHost::onUIAction(QString uiActionName)
 
 void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QString tooltip,QString iconName)
 {
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+     if ( !m_ToolBarMap.contains(toolbarID) )
+#else
      if ( !m_RibbonGroupMap.contains(toolbarID) && !m_ToolBarMap.contains(toolbarID) )
+#endif
     {
         RBX::StandardOut::singleton()->printf(RBX::MESSAGE_INFO,"Plugin attempting to add button to toolbar that does not exist - %i, %i",toolbarID,actionID);
         return;
@@ -578,6 +638,7 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
         text = tooltip;
 
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	if ( mainWindow.isRibbonStyle() )
 	{
 		Qtitan::RibbonGroup* pGroup = m_RibbonGroupMap[toolbarID];
@@ -589,10 +650,14 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 		pGroup->addAction(action,Qt::ToolButtonTextUnderIcon);
 	}
 	else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	{
 	    QToolBar* pToolbar = m_ToolBarMap[toolbarID];
         action = new PluginAction(text,pToolbar);
 	    pToolbar->addAction(action);
+	    // actionState() reads this property; the ribbon branch
+	    // sets it, the QToolBar branch never did.
+	    action->setProperty(kIsVisible, true);
 	}
 
     action->setObjectName(text);
@@ -627,6 +692,7 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 		if (QAction* mappedAction = quickAccessConfig.mapProxyAction(action))
 			quickAccessConfig.addToQuickAccessBar(mappedAction, quickAccessConfig.visibleInQuickAccessBar(action));
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 		// QTitanRibbon doesn't recalculate group width, make sure we force the width recalculation
 		Qtitan::RibbonGroup* pGroup = m_RibbonGroupMap[toolbarID];
 		if (pGroup)
@@ -635,6 +701,7 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 			QEvent evt(QEvent::LayoutRequest);
 			QApplication::sendEvent(pGroup->parentWidget(), &evt);
 		}
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 	}
 }
 
@@ -1164,6 +1231,29 @@ void RobloxPluginHost::init()
 {
 	// All must be done on the main thread
 	// Create our Add-ons and Terrain special pages for Ribbon
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// Native ribbon backend: plugin toolbars are QToolBars on the
+	// main window (onCreateToolbar), so there are no ribbon pages
+	// to adopt here. Declared unavailable in this backend, not
+	// faked: adoption of the ribbon Terrain/Transform groups and
+	// their existing actions (a plugin asking for a "Terrain" or
+	// "Transform" toolbar gets its own real QToolBar and fresh
+	// buttons instead, with no text de-duplication against the
+	// NativeToolBar page actions), and with it the Convert To
+	// Smooth cloud-edit guard in handlePluginAction(), which keys
+	// off the adopted action id. The quick-access config still
+	// round-trips (RobloxQuickAccessConfig stores the collection
+	// native; only the Qtitan bar widget is absent), so mark the
+	// plugin host initialized exactly as the ribbon path does.
+	if ( UpdateUIManager::Instance().getMainWindow().isRibbonStyle() )
+	{
+		RobloxQuickAccessConfig::singleton().setPluginHostInitialized(true);
+		RBX::StandardOut::singleton()->print(RBX::MESSAGE_INFO,
+			"Native ribbon: plugin toolbars use QToolBars; ribbon "
+			"Terrain/Transform group adoption is unavailable in "
+			"this backend.");
+	}
+#else
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 	if ( mainWindow.isRibbonStyle() )
 	{
@@ -1244,6 +1334,7 @@ void RobloxPluginHost::init()
 			}
 		}
 	}
+#endif // defined(RBX_STUDIO_RIBBON_NATIVE)
 }
 
 void RobloxPluginHost::removeActionsFromMap(QObject* parent)
@@ -1258,6 +1349,7 @@ void RobloxPluginHost::removeActionsFromMap(QObject* parent)
 	}
 }
 
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 void RobloxPluginHost::handleTerrainRibbonGroupDeletion()
 {
 	RibbonGroup* group = m_RibbonGroupMap[m_TerrainToolbarID];
@@ -1275,9 +1367,11 @@ void RobloxPluginHost::handleTerrainRibbonGroupDeletion()
 
 	group->setVisible(true);
 }
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
 
 QString RobloxPluginHost::getToolbarName(int id) const
 {
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
     RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
 
 	if (mainWindow.isRibbonStyle())
@@ -1288,6 +1382,7 @@ QString RobloxPluginHost::getToolbarName(int id) const
             return group->objectName();
     }
     else
+#endif // !defined(RBX_STUDIO_RIBBON_NATIVE)
     {
         QToolBar* toolbar = m_ToolBarMap[id];
 
