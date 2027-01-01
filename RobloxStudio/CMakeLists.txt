@@ -222,6 +222,7 @@ set(RBX_STUDIO_SOURCES
   RobloxToolBox.cpp
   RobloxTreeWidget.cpp
   RobloxTutorials.cpp
+  LinuxOpenUrl.cpp
   RobloxUser.cpp
   RobloxView.cpp
   RobloxWebDoc.cpp
