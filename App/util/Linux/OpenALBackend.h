@@ -24,18 +24,22 @@
 // (listener, master gain, 3D position/velocity, min/max distance,
 // volume, pitch, looping, play/pause/stop, playback offset). It
 // deliberately does NOT pretend to cover the rest:
-//   - no file decoding (OpenAL plays PCM; MP3/Ogg/WAV decoding needs
-//     the libsndfile-or-vendored-decoder decision from
-//     docs/linux-dependencies.md) -- loadPcm() takes decoded samples
-//     and decodeFile() fails loudly instead of returning silence;
 //   - no reverb (SoundService::ReverbType) and no distortion
 //     (DistortionSoundEffect) -- those need OpenAL EFX effect slots
 //     and parameter tuning, and applyReverb()/applyDistortion() fail
-//     loudly until then;
-//   - because decoding is missing, Linux still has no audible sound
-//     through the engine: SoundService opens this backend and asset
-//     loads fail loudly at the decode step until the decoder
-//     dependency lands. The wiring is done; the decoder is not.
+//     loudly until then.
+//
+// Decoding is wired (wave 7): OpenAL plays PCM only, so
+// Buffer::decodeFile()/decodeMemory() run the system-libsndfile
+// decoder in AudioDecode.{h,cpp} (docs/linux-audio-decode.md) and
+// upload the result through loadPcm(). That is what
+// SoundBackend::System::createSoundFromMemory() calls, so the
+// memory asset path (every shipped sound) now produces audible
+// sound instead of failing at the decode step. Decoding is
+// whole-file into memory, capped by AudioDecode::DecodeOptions::
+// maxPcmBytes (256 MiB); there is still no queued-buffer streaming
+// pump, so an over-cap file fails with that named as the cause
+// instead of being truncated or streamed. See docs/linux-audio.md.
 //
 // Error model: every operation returns bool (or a queryable state) and
 // records a human-readable message in lastError() on failure. No
@@ -141,9 +145,10 @@ private:
     mutable std::string lastError_;
 };
 
-// One decoded sound in an OpenAL buffer (the FMOD::Sound analogue,
-// minus decoding/streaming: streaming long sounds need a queued-buffer
-// pump that does not exist yet and is not faked here).
+// One decoded sound in an OpenAL buffer (the FMOD::Sound analogue).
+// Whole-file decoding only: streaming long sounds would need a
+// queued-buffer pump that does not exist yet and is not faked here
+// (see the header comment for the decode cap that replaces it).
 class Buffer
 {
 public:
@@ -155,10 +160,23 @@ public:
     bool loadPcm(PcmFormat format, const void* data, std::size_t byteCount,
                  int sampleRate);
 
-    // NOT IMPLEMENTED: no decoder is linked yet (see header comment).
-    // Always fails with an explanatory lastError(); never returns a
-    // silent/empty buffer pretending the file loaded.
-    bool decodeFile(const char* path);
+    // Decodes a whole file / memory buffer with libsndfile
+    // (AudioDecode) and uploads it via loadPcm(). downmixToMono
+    // averages all channels into one; the SoundBackend layer sets it
+    // for 3D sounds because OpenAL only spatialises mono sources, so
+    // a stereo 3D asset would otherwise play head-locked. Without it,
+    // mono/stereo keep their channels and a >2-channel asset is
+    // retried once downmixed (OpenAL core buffers have no layout for
+    // it; playing it mono beats failing the load). Corrupt,
+    // unsupported, empty and over-cap input fail with the cause in
+    // lastError(); never a silent/empty buffer pretending it loaded.
+    // The memory variant borrows the caller's buffer for the call
+    // only. Both fail loudly in a build without
+    // RBX_AUDIO_DECODE_SNDFILE (cmake/Modules/SndFile.cmake defines
+    // it whenever the OpenAL backend is selected).
+    bool decodeFile(const char* path, bool downmixToMono = false);
+    bool decodeMemory(const void* data, std::size_t size,
+                      bool downmixToMono = false);
 
     void release();
     bool isLoaded() const { return buffer_ != 0; }

@@ -3,7 +3,9 @@
 // Linux OpenAL Soft backend core plus the Phase 16 implementation of
 // the neutral SoundBackend interface on top of it; see
 // OpenALBackend.h for scope and for what is deliberately not
-// implemented (decoding, EFX effects). Compiled only on Linux: the
+// implemented (EFX effects, true streaming). Asset decoding is wired
+// through AudioDecode (system libsndfile) into Buffer::loadPcm().
+// Compiled only on Linux: the
 // CMakeLists.txt in
 // this directory creates the SoundOpenAL OBJECT library under
 // RBX_LINUX, and the guard below keeps the translation unit empty if
@@ -13,6 +15,9 @@
 
 #include "OpenALBackend.h"
 #include "Util/SoundBackend.h"
+#if defined(RBX_AUDIO_DECODE_SNDFILE)
+#include "AudioDecode.h"
+#endif
 
 #include <AL/al.h>
 #include <AL/alc.h>
@@ -59,6 +64,50 @@ ALenum toAlFormat(PcmFormat format, int& bytesPerFrame)
     bytesPerFrame = 0;
     return AL_NONE;
 }
+
+#if defined(RBX_AUDIO_DECODE_SNDFILE)
+// decode -> loadPcm, shared by Buffer::decodeFile/decodeMemory.
+// Exactly one of path/data is used, selected by fromMemory. A
+// >2-channel asset decoded without downmix is retried once averaged
+// to mono: OpenAL core buffers are mono/stereo, and the alternative
+// is failing a load FMOD would have played. The retry is gated on
+// AudioDecode's own downmix hint in the error text so corrupt or
+// over-cap input is not decoded twice just to fail again.
+bool decodeAndLoad(Buffer& buffer, bool fromMemory, const char* path,
+                   const void* data, std::size_t size,
+                   bool downmixToMono, std::string& lastError)
+{
+    AudioDecode::DecodeOptions options;
+    options.downmixToMono = downmixToMono;
+    AudioDecode::DecodedPcm decoded;
+    std::string error;
+    bool ok = fromMemory
+        ? AudioDecode::decodeMemory(data, size, decoded, error, options)
+        : AudioDecode::decodeFile(path, decoded, error, options);
+    if (!ok && !downmixToMono &&
+        error.find("downmixToMono") != std::string::npos)
+    {
+        options.downmixToMono = true;
+        ok = fromMemory
+            ? AudioDecode::decodeMemory(data, size, decoded, error,
+                                        options)
+            : AudioDecode::decodeFile(path, decoded, error, options);
+    }
+    if (!ok)
+    {
+        lastError = error;
+        return false;
+    }
+    if (!buffer.loadPcm(decoded.openALFormat(), decoded.data(),
+                        decoded.byteCount(), decoded.sampleRate))
+    {
+        lastError = buffer.lastError();
+        return false;
+    }
+    lastError.clear();
+    return true;
+}
+#endif // RBX_AUDIO_DECODE_SNDFILE
 
 } // namespace
 
@@ -318,17 +367,41 @@ bool Buffer::loadPcm(PcmFormat format, const void* data,
     return true;
 }
 
-bool Buffer::decodeFile(const char* path)
+bool Buffer::decodeFile(const char* path, bool downmixToMono)
 {
-    // Honest failure, per the no-fake-stubs rule: OpenAL has no file
-    // decoding and no decoder library is linked yet. The decision
-    // (system libsndfile vs vendored single-file decoders, after
-    // inventorying content/ asset formats) is recorded in
-    // docs/linux-dependencies.md and remains Phase 16 work.
-    lastError_ = std::string("Buffer::decodeFile: not implemented "
-                             "(no audio decoder linked yet); cannot load ") +
+#if defined(RBX_AUDIO_DECODE_SNDFILE)
+    return decodeAndLoad(*this, false, path, NULL, 0, downmixToMono,
+                         lastError_);
+#else
+    // Honest failure, per the no-fake-stubs rule: this build has
+    // OpenAL but no decoder. cmake/Modules/SndFile.cmake defines
+    // RBX_AUDIO_DECODE_SNDFILE whenever the OpenAL backend is
+    // selected and fails configure without libsndfile, so reaching
+    // here means the translation unit was built outside that wiring.
+    (void)downmixToMono;
+    lastError_ = std::string("Buffer::decodeFile: built without "
+                             "RBX_AUDIO_DECODE_SNDFILE (no libsndfile "
+                             "decoder); cannot load ") +
                  (path ? path : "(null)");
     return false;
+#endif
+}
+
+bool Buffer::decodeMemory(const void* data, std::size_t size,
+                          bool downmixToMono)
+{
+#if defined(RBX_AUDIO_DECODE_SNDFILE)
+    return decodeAndLoad(*this, true, NULL, data, size, downmixToMono,
+                         lastError_);
+#else
+    (void)data;
+    (void)size;
+    (void)downmixToMono;
+    lastError_ = "Buffer::decodeMemory: built without "
+                 "RBX_AUDIO_DECODE_SNDFILE (no libsndfile decoder); "
+                 "sound not loaded";
+    return false;
+#endif
 }
 
 void Buffer::release()
@@ -651,12 +724,11 @@ bool Source::applyDistortion(float level)
 //     continue; nothing is faked);
 //   - reverb/distortion -> EFX effect slots, not implemented yet,
 //     return false (NoReverb is a genuine no-op success);
-//   - asset decoding -> OpenAL plays PCM only and no decoder is
-//     linked yet, so createSoundFromMemory/createStreamFromFile
-//     return false until the decoder dependency (system libsndfile,
-//     per docs/linux-dependencies.md) lands. The hook is
-//     OpenAlBuffer::loadPcm below: decode to interleaved PCM, then
-//     loadPcm. Streaming additionally needs a queued-buffer pump.
+//   - asset decoding -> OpenAL plays PCM only, so
+//     createSoundFromMemory decodes the whole asset with system
+//     libsndfile (AudioDecode, per docs/linux-audio-decode.md) and
+//     uploads it through Buffer::loadPcm. 3D assets are downmixed
+//     to mono (OpenAL only spatialises mono); 2D assets keep stereo.
 //   - ended notification -> OpenAL has no callback, so
 //     Channel::pollEnded() reports the stopped state once and
 //     SoundChannel polls it from updateListenState.
@@ -681,13 +753,26 @@ public:
     bool is3D() const { return is3D_; }
     const OpenALBackend::Buffer& openAlBuffer() const { return buffer_; }
 
-    // Decoder hook: once a decoder is linked, createSoundFromMemory
-    // decodes the asset to interleaved PCM and calls this. It is the
-    // real OpenAL upload path (Buffer::loadPcm), not a placeholder.
+    // The real OpenAL upload path (Buffer::loadPcm), for callers
+    // that already hold decoded PCM. Asset creation below goes
+    // through decodeMemory/decodeFile, which end here via
+    // Buffer::loadPcm inside decodeAndLoad.
     bool loadPcm(OpenALBackend::PcmFormat format, const void* data,
                  std::size_t byteCount, int sampleRate)
     {
         if (!buffer_.loadPcm(format, data, byteCount, sampleRate))
+        {
+            lastError_ = buffer_.lastError();
+            return false;
+        }
+        lastError_.clear();
+        return true;
+    }
+
+    bool decodeMemory(const void* data, std::size_t size)
+    {
+        // is3D_ decides the downmix: OpenAL spatialises mono only.
+        if (!buffer_.decodeMemory(data, size, is3D_))
         {
             lastError_ = buffer_.lastError();
             return false;
@@ -1228,15 +1313,37 @@ public:
         return false;
     }
 
-    virtual bool createSoundFromMemory(const char*, std::size_t, bool,
+    virtual bool createSoundFromMemory(const char* data,
+                                       std::size_t length, bool is3D,
                                        Buffer** out)
     {
         *out = NULL;
-        lastError_ = "createSoundFromMemory: no audio decoder linked "
-                     "yet (OpenAL plays PCM only; system libsndfile "
-                     "per docs/linux-dependencies.md is the Phase 16 "
-                     "decoder step) -- sound not loaded";
-        return false;
+        if (!opened_)
+        {
+            lastError_ = "createSoundFromMemory: system not open";
+            return false;
+        }
+        if (!data || length == 0)
+        {
+            lastError_ = "createSoundFromMemory: empty memory buffer";
+            return false;
+        }
+        // The shape Sound::tryLoad uses for everything under
+        // MinSoundStreamSizeBytes, i.e. every shipped asset: sniff
+        // and decode the container from the bytes (MP3 for 97 of
+        // the 99 shipped sounds), then upload the PCM. The caller's
+        // buffer is borrowed for this call only; OpenAL copies the
+        // decoded samples in loadPcm.
+        OpenAlBuffer* buffer = new OpenAlBuffer(is3D);
+        if (!buffer->decodeMemory(data, length))
+        {
+            lastError_ = buffer->lastError();
+            delete buffer;
+            return false;
+        }
+        lastError_.clear();
+        *out = buffer;
+        return true;
     }
 
     virtual bool createStreamFromFile(const char* path, bool, Buffer** out)
