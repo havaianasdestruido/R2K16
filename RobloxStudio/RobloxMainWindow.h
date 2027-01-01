@@ -84,7 +84,9 @@ class InsertServiceDialog;
 class RobloxToolBox;
 class RobloxTextOutputWidget;
 class ShortcutHelpDialog;
+#ifndef RBX_LINUX
 class WebDialog;
+#endif
 
 namespace RBX
 {
@@ -404,7 +406,9 @@ private:
     RobloxPluginHost*                m_pPluginHost;
 	boost::scoped_ptr<RobloxWebDoc>  m_managePluginsDoc;
 	boost::scoped_ptr<RobloxWebDoc>  m_configureGameDoc;
+#ifndef RBX_LINUX
 	WebDialog*                       m_publishGameDialog;
+#endif
 
 	// Application state args
 	static QString			sGeometryKey;
@@ -432,7 +436,9 @@ private:
 
     eBuildMode              m_BuildMode;
 
-	WebDialog*				m_pPublishedProjectsWebDialog;	
+#ifndef RBX_LINUX
+	WebDialog*				m_pPublishedProjectsWebDialog;
+#endif
 
     bool                    m_IsInitialized;
 	int                     m_AutoSaveAccum;

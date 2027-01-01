@@ -98,7 +98,13 @@
 #include "AuthoringSettings.h"
 #include "UpdateUIManager.h"
 #include "RobloxPluginHost.h"
+#ifndef RBX_LINUX
 #include "WebDialog.h"
+#else
+// Linux: no embedded web view (docs/linux-webview.md); URLs
+// that are pure human reading open in the system browser.
+#include "LinuxOpenUrl.h"
+#endif
 #include "RobloxApplicationManager.h"
 #include "AuthenticationHelper.h"
 #include "RobloxIDEDoc.h"
@@ -161,6 +167,30 @@ FASTFLAG(UseBuildGenericGameUrl)
 FASTINT(StudioWebDialogMinimumWidth)
 FASTINT(StudioWebDialogMinimumHeight)
 
+#ifdef RBX_LINUX
+// Open a URL in the system browser (docs/linux-webview.md),
+// surfacing any failure by name -- log plus message box --
+// instead of silently doing nothing. Returns true only when
+// xdg-open was actually launched.
+static bool openUrlInSystemBrowserOrReport(const QString& url, const char* what)
+{
+	std::string error;
+	if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(url.toStdString(), &error) ==
+		RBX::LinuxOpenUrl::Opened)
+		return true;
+	RBX::StandardOut::singleton()->printf(RBX::MESSAGE_ERROR,
+		"Could not open %s in the system browser: %s", what, error.c_str());
+	QtUtilities::RBXMessageBox msgBox;
+	msgBox.setIcon(QMessageBox::Warning);
+	msgBox.setText(QString("Could not open %1 in the system browser.\n%2")
+		.arg(what).arg(QString::fromStdString(error)));
+	msgBox.setStandardButtons(QMessageBox::Ok);
+	msgBox.setDefaultButton(QMessageBox::Ok);
+	msgBox.exec();
+	return false;
+}
+#endif
+
 DYNAMIC_LOGGROUP(GoogleAnalyticsTracking)
 LOGGROUP(Network)
 
@@ -217,11 +247,15 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 , m_pInputConfigDialog(NULL)
 , m_pPluginHost(new RobloxPluginHost(this))
 , m_splashScreen(NULL)
+#ifndef RBX_LINUX
 , m_publishGameDialog(NULL)
+#endif
 , m_pCounterSenderTimer(NULL)
 , m_AutoSaveAccum(0)
 , m_IsInitialized(false)
+#ifndef RBX_LINUX
 , m_pPublishedProjectsWebDialog(NULL)
+#endif
 , m_isRibbon(false)
 #ifdef RBX_STUDIO_RIBBON_NATIVE
 , m_pNativeToolBar(NULL)
@@ -1738,7 +1772,14 @@ bool RobloxMainWindow::filePublishedProjects()
 
 	if (!StudioUtilities::checkNetworkAndUserAuthentication())
 		return false;
-	
+
+#ifdef RBX_LINUX
+	// Reading the published-projects page is the whole flow,
+	// so it opens in the system browser; there is no embedded
+	// WebDialog on Linux (docs/linux-webview.md).
+	return openUrlInSystemBrowserOrReport(
+		url.prepend(RobloxSettings::getBaseURL()), "published projects");
+#else
 	WebDialog dlg(
         this, 
         url.prepend(RobloxSettings::getBaseURL()),
@@ -1747,8 +1788,9 @@ bool RobloxMainWindow::filePublishedProjects()
 		RBX::ClientAppSettings::singleton().GetValuePublishedProjectsPageHeight() );
     dlg.setMinimumSize( FInt::StudioWebDialogMinimumWidth, FInt::StudioWebDialogMinimumHeight);
 	dlg.exec();
-	
+
 	return true;
+#endif
 }
 
 bool RobloxMainWindow::openRecentFile(const QString &fileName)
@@ -1787,6 +1829,27 @@ bool RobloxMainWindow::openRecentFile()
 
 void RobloxMainWindow::publishGame()
 {
+#ifdef RBX_LINUX
+	// Declared unavailable, not faked: publishing ran in an
+	// embedded WebDialog whose completion Studio observed
+	// (closePublishGameWindow), and a system browser cannot
+	// hand that result back (docs/linux-webview.md). Opening
+	// the page externally and pretending the publish finished
+	// would be a stub; a native publish flow is scoped
+	// separately. The action stays clickable so the click
+	// explains itself instead of doing nothing.
+	RBX::StandardOut::singleton()->printf(RBX::MESSAGE_ERROR,
+		"Publish Game is unavailable on Linux: no embedded web dialog");
+	QtUtilities::RBXMessageBox msgBox;
+	msgBox.setIcon(QMessageBox::Warning);
+	msgBox.setText(tr("Publish Game is not available in Studio on Linux yet. "
+		"It needs the embedded web dialog, which does not exist on Linux; "
+		"publish from the website instead."));
+	msgBox.setStandardButtons(QMessageBox::Ok);
+	msgBox.setDefaultButton(QMessageBox::Ok);
+	msgBox.exec();
+	return;
+#else
 	if (!StudioUtilities::checkNetworkAndUserAuthentication())
 		return;
 
@@ -1805,15 +1868,21 @@ void RobloxMainWindow::publishGame()
 	m_publishGameDialog->show();
 	m_publishGameDialog->raise();
 	m_publishGameDialog->activateWindow();
+#endif
 }
 
 void RobloxMainWindow::closePublishGameWindow()
 {
+#ifndef RBX_LINUX
 	RBXASSERT(m_publishGameDialog);
 	if (m_publishGameDialog)
 	{
 		m_publishGameDialog->close();
 	}
+#endif
+	// Linux: no publish dialog ever opened (publishGame()
+	// declares itself unavailable), so there is nothing to
+	// close and no assert to trip.
 }
 
 void RobloxMainWindow::updateRecentFilesUI()
