@@ -50,6 +50,22 @@ install API.
 - Root `CMakeLists.txt` includes Breakpad in the `RBX_LINUX`
   root-scope block (after GraphicsDeps) and aggregates
   `RBX_CRASH_LINK_LIBRARIES` into `RBX_LINUX_LINK_LIBRARIES`.
+- `RobloxStudio/main.cpp` installs the reporter first thing in
+  `main()` on `RBX_LINUX`, before `QApplication` exists, via
+  `installForApp("RobloxStudio")` (log at
+  `<xdg state>/RobloxStudio/crash.log`), guarded against double
+  install, and uninstalls it after teardown, just before exit.
+  Install failure warns on stderr and Studio continues without a
+  reporter: an unwritable state directory must not stop the
+  offline Studio from opening. Windows/macOS are unchanged (their
+  Breakpad/Apple reporters keep their existing call sites).
+- The four reporter entry points carry
+  `__attribute__((visibility("default")))` in the header: the root
+  build compiles UNIX targets with `-fvisibility=hidden`, and the
+  Studio executable reaches the reporter through the shared
+  `roblox` library, so without the attribute the symbols would not
+  be in its dynamic symbol table and the executable could not link
+  them.
 
 ## Handler contract
 
@@ -126,15 +142,22 @@ and formed the original contrib paths with
 
 Build pending: no full-repo configure/build has run (the
 `linux.yml` CI workflow is not in place yet), so Base carrying the
-new translation unit and the root aggregation are proven by diff
-and mini-CMake only, not by a repo build.
+new translation unit, the root aggregation and the Studio entry
+wiring are proven by diff, mini-CMake and sandbox compile/link/run
+of the reporter plus the exact guarded wiring blocks, not by a
+repo build. In particular the sandbox proves the visibility
+attribute is load-bearing: with `-fvisibility=hidden` the
+pre-wiring header leaves `installForApp` out of the shared
+library's dynamic symbols and an executable calling it fails to
+link; with the attribute it links, installs, and a deliberate
+`SIGSEGV` writes `<xdg state>/RobloxStudio/crash.log`.
 
 ## Not done here (named follow-ups)
 
-- Nobody calls `install()`/`installForApp()` yet. Entry-point
-  wiring belongs to the Studio main (Phase 71, MainWindow fronts)
-  and the client shell (Phase 58, "crash reporting in the
-  client"); this phase puts the reporter in Base and proves it.
+- The client shell still does not install the reporter; that is
+  Phase 58 ("crash reporting in the client"). Studio installs it
+  (above); the client gets the same two guarded calls in its own
+  entry point when that phase runs.
 - `Network/CrashReporter.cpp` is still Win32-only (audit 6.1); its
   upload behaviour is not ported and, per the no-upload decision
   above, should not be without a separate privacy decision.
