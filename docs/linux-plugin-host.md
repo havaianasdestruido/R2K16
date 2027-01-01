@@ -1,6 +1,6 @@
 # Linux plugin host (RobloxPluginHost) per ribbon backend
 
-Phase 70, wave 12 F1. Ribbon decision: `docs/linux-ribbon.md`
+Phase 70, wave 12 F1; Terrain/Transform adoption wave 13 F3. Ribbon decision: `docs/linux-ribbon.md`
 (`RBX_STUDIO_RIBBON=native` default, `qtitan` opt-in). This note
 records how `RobloxStudio/RobloxPluginHost.{h,cpp}` behaves in
 each backend after fencing its QTitanRibbon references behind
@@ -49,36 +49,83 @@ used, which is real hosting, not a stub:
   never set it, so `actionState()` could not report a QToolBar
   plugin action as valid.
 
-## Declared unavailable in the native backend
+## Native Terrain/Transform adoption (wave 13)
 
-Named in `RobloxPluginHost::init()` (one `MESSAGE_INFO` line)
-instead of faked:
+No longer declared unavailable. `init()` adopts both groups
+from the `NativeToolBar` page toolbars (`initNativeAdoption()`):
+page toolbars are named by TabPage, groups inside a page are a
+label plus separator, so the page toolbar is the hosting widget
+and its `PluginAction`s are the group.
 
-- Adoption of the ribbon Terrain/Transform groups and their
-  existing actions. A plugin asking for a "Terrain" or
-  "Transform" toolbar gets its own real `QToolBar` and fresh
-  buttons; there is no text de-duplication against the
-  `NativeToolBar` page actions, and plugin buttons do not land
-  inside the Terrain/Model pages.
-- With adoption goes the Convert To Smooth cloud-edit guard in
-  `handlePluginAction()`, which keys off the adopted action id
-  (`m_ConvertToSmoothID` stays 0 native; action ids start at 1).
-- Ribbon group width recalculation after button creation
-  (QTitan-only layout concern; `QToolBar` lays itself out).
+- Terrain: every `PluginAction` on the Terrain page (the XML's
+  only group there; label/separator and any future non-plugin
+  action are excluded) is registered exactly as the ribbon
+  adoption registered the group actions -- action id,
+  `m_TextActionMap` by text, checkable, `data()` = id,
+  `triggered()` -> `handlePluginAction()`, `isVisible`
+  property true. `Convert To Smooth` sets `m_ConvertToSmoothID`,
+  so the cloud-edit guard in `handlePluginAction()` works
+  native again.
+- Transform: only the `Transform` `PluginAction` on the Model
+  page, ribbon parity (not the whole Tools group).
+- `createToolbar("Terrain"/"Transform")` returns the adopted id
+  and `createButton` de-duplicates adopted texts, both backends;
+  a genuinely new button lands at the end of the hosting page
+  toolbar (Terrain page / Model page), the real equivalent of
+  landing in the ribbon group -- native groups have no widget
+  to append into.
+- Show/hide and enable/disable on an adopted id act on the
+  group's `PluginAction`s (adopted plus plugin-added on that
+  page), never on the page toolbar: `NativeToolBar` owns which
+  page is current, and disabling Transform must not disable the
+  Model tools around it. `getToolbarName()` names the group
+  (Transform, not Model), so the Smooth Terrain/Terrain
+  exclusion in `onShowToolbars()` works native.
+- `deleteToolbars()` on an adopted id strips plugin-added
+  buttons from the page and re-shows the group; adopted
+  actions, registration and the page toolbar stay, so the next
+  `createToolbar("Terrain")` returns the same id with
+  de-duplication intact. (The ribbon handler also unmapped
+  actions parented to the group; native adopted actions are
+  parented to the main window and keeping them registered is
+  what de-duplication promises.)
+- Failure is a named `MESSAGE_ERROR`, never a fake group:
+  `PluginHostNativeAdoptionUnavailable` (no built
+  `NativeToolBar` at init), `PluginHostNativeTerrainAdoptionUnavailable`,
+  `PluginHostNativeTransformAdoptionUnavailable`. The id stays
+  0 and `createToolbar()` falls back to a real `QToolBar` of
+  the plugin's own. Terrain and Transform adopt independently;
+  a second `init()` retries only the unadopted one. Classic
+  layout (`isRibbonStyle()` false) adopts nothing, as before.
 
-`m_TerrainToolbarID` / `m_TransformToolbarID` are now initialized
-to 0 in the constructor (they were uninitialized; the qtitan
-`init()` assigns real ids, the native backend never adopts).
+Still genuinely unavailable native, by construction: a Plugins
+page group for new plugin toolbars (the native layout has no
+Plugins page; they get real `QToolBar`s), Smooth Terrain as a
+group on the Terrain page (its own `QToolBar`; the exclusion
+logic above still applies), and ribbon group width
+recalculation (QTitan-only; `QToolBar` lays itself out).
 
 ## Qtitan / IDE backends
 
-Unchanged behaviour: every fenced block is the original code,
-including the runtime ribbon-vs-classic choice, Terrain group
-deletion handling, and quick-access insertion. The only
-behaviour change outside the native backend is the `isVisible`
-property now also being maintained on the classic QToolBar path
-(see above) and the two toolbar ids starting at 0 instead of
-uninitialized.
+Runtime ribbon-vs-classic choice, Terrain group deletion and
+quick-access insertion keep their meaning. Wave 13 hardened the
+`m_RibbonGroupMap` edges without changing valid-path behaviour:
+lookups use `value()` (the old `operator[]` inserted a null
+entry for a QToolBar-only id in ribbon style, then dereferenced
+it in show/enable/createButton and polluted `contains()` for
+delete), show/enable/createButton fall through to the QToolBar
+branch for non-group ids, a missing Plugins/Terrain page in
+`onCreateToolbar` is `PluginHostRibbonPageMissing` instead of a
+null dereference, `init()` checks `ribbonBar()`, adopts Terrain
+and Transform independently (Transform was nested inside the
+Terrain search and skipped forever when it missed) and names
+adoption failure (`PluginHostTerrainAdoptionUnavailable`,
+`PluginHostTransformAdoptionUnavailable`,
+`PluginHostRibbonAdoptionUnavailable`), and `createToolbar`
+never hands a plugin id 0 after a failed adoption -- it falls
+through to a real toolbar, both backends. Earlier wave-12
+changes stand: `isVisible` maintained on the classic QToolBar
+path, toolbar ids initialized to 0.
 
 ## Validation (build pending)
 
@@ -95,3 +142,13 @@ wave; CI `linux.yml` is still the real proof). What was checked:
   `PluginAction` parented to the toolbar, `isVisible` property,
   show/enable, `deleteLater` removal): PASS. It is a harness of
   the operations, not a compile of the repo translation unit.
+- Wave 13: the same preprocessor simulation on the edited
+  header/cpp (native zero Qtitan references, qtitan/IDE zero
+  native-adoption references, braces balanced), plus a Qt 6.4.2
+  offscreen harness compiling the real `NativeToolBar` and
+  running the adoption operations against XML-built Terrain/
+  Model pages (PluginAction-only adoption, Convert To Smooth
+  id, text de-duplication map, Transform scoping, page-end
+  plugin button, strip-on-delete keeping registration):
+  11 checks PASS. `RobloxPluginHost.cpp` itself still has not
+  compiled; that needs the Studio target.
