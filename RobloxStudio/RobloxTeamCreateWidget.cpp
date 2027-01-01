@@ -33,6 +33,7 @@
 #include "RobloxGameExplorer.h"
 #include "QtUtilities.h"
 #include "RobloxContextualHelp.h"
+#include "StudioUtilities.h"
 
 static const int kPlayerAvatarSize   = 32;
 static const int kVerticalMargin     = 4;
@@ -791,11 +792,21 @@ void RobloxTeamCreateWidget::onAuthenticationChanged(bool)
 
 void RobloxTeamCreateWidget::onLoginButtonClicked()
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// No Start Page browser document on Linux
+	// (getOrCreateDoc(BROWSER) returns NULL,
+	// docs/linux-webview.md): the login button explains the
+	// unavailable embedded login instead of silently opening
+	// nothing, and publish-on-login is not armed for a login
+	// that cannot happen here.
+	StudioUtilities::showStartPageLoginUnavailableOnLinux();
+#else
 	UpdateUIManager::Instance().getMainWindow().openStartPage(true, "showlogin=True");
 	UpdateUIManager::Instance().getMainWindow().setFocus();
 
 	if (FFlag::TeamCreateEnablePublishOnLogin)
 		m_bLoginButtonClicked = true;
+#endif
 
 	RBX::RobloxGoogleAnalytics::trackEvent(GA_CATEGORY_STUDIO, "Team Create", "User login");
 }
