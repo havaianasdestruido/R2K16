@@ -45,6 +45,16 @@ CORE_PACKAGE = {
     "pacman": "libsndfile",
     "zypper": "libsndfile-devel",
 }
+# Phase 13 graphics dependencies: GraphicsDeps.cmake fails configure
+# without libpng/FreeType/Fontconfig, so every manager's lockfile
+# must keep installing all three (apt names are the known Ubuntu
+# 24.04 ones; the others are the usual equivalents).
+GRAPHICS_PACKAGES = {
+    "apt": ("libpng-dev", "libfreetype-dev", "libfontconfig1-dev"),
+    "dnf": ("libpng-devel", "freetype-devel", "fontconfig-devel"),
+    "pacman": ("libpng", "freetype2", "fontconfig"),
+    "zypper": ("libpng16-devel", "freetype2-devel", "fontconfig-devel"),
+}
 
 
 def run(args, **kw):
@@ -70,6 +80,13 @@ class BootstrapPackagesTest(unittest.TestCase):
                 self.assertIn(QT6_PACKAGE[manager], pkgs)
                 self.assertIn(CORE_PACKAGE[manager], pkgs)
 
+    def test_every_manager_installs_phase13_graphics_deps(self):
+        for manager, expected in GRAPHICS_PACKAGES.items():
+            with self.subTest(manager=manager):
+                pkgs = self.packages(manager)
+                for pkg in expected:
+                    self.assertIn(pkg, pkgs)
+
     def test_no_qtwebengine(self):
         # Phase 70 decision: web views go to the system browser.
         for manager in QT6_PACKAGE:
@@ -93,6 +110,13 @@ class BootstrapPackagesTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout)
         # Qt6 is always probed, present or not: Studio needs it.
         self.assertIn("Qt6 CMake config", r.stdout)
+        # Phase 13 graphics deps are always probed too: configure
+        # fails without them, so --check must never call a machine
+        # "all present" while one is missing. Each line is either
+        # "ok      pkg-config <name> <version>" or
+        # "MISSING pkg-config <name>".
+        for pc in ("libpng", "freetype2", "fontconfig"):
+            self.assertIn("pkg-config " + pc, r.stdout)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "Linux scripts")
