@@ -1273,8 +1273,7 @@ void NativeToolBar::Impl::parseQuickAccessBar(const QDomElement& el)
     // dialog. Here the host hook owns that connection: with it,
     // triggering the action runs the host's customize flow;
     // without it the action is disabled and named in warnings()
-    // rather than clickable and dead (the dialog apply/save
-    // retarget at this toolbar is still outstanding host-side).
+    // rather than clickable and dead.
     if (QAction* customize = findExistingAction(
             QStringLiteral("customizeQuickAccessAction"))) {
         bar->addSeparator();

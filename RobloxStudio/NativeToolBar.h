@@ -159,12 +159,11 @@ struct NativeToolBarHost
     std::function<bool(const QString& objectName, bool xmlVisible)> quickAccessVisible;
 
     // customizeQuickAccessAction activation (the ribbon opened
-    // QuickAccessConfigDialog). The action is appended to the
+    // QuickAccessConfigDialog; the integrating window binds
+    // that dialog here). The action is appended to the
     // quick-access toolbar either way; without this hook it is
     // disabled and named in warnings() instead of sitting there
-    // clickable and dead, because the dialog's apply/save path
-    // still has to be retargeted at the native quick-access
-    // toolbar before opening it would mean anything.
+    // clickable and dead.
     std::function<void()> customizeQuickAccess;
 
     // FFlag::StudioSeparateActionByActivationMethod. When true the

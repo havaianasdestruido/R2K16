@@ -65,6 +65,7 @@ class QSplashScreen;
 class QWebView;
 #ifdef RBX_STUDIO_RIBBON_NATIVE
 class NativeToolBar;
+class QuickAccessConfigDialog;
 #endif
 
 class CustomToolButton;
@@ -385,6 +386,9 @@ private:
 #ifdef RBX_STUDIO_RIBBON_NATIVE
 	NativeToolBar*        m_pNativeToolBar;
 	QString               m_LastDirectory;
+	// RobloxRibbonMainWindow::m_pQuickAccessConfigDialog
+	// parity: created on first customize, toggled after.
+	QuickAccessConfigDialog* m_pQuickAccessConfigDialog;
 #endif
     CustomToolButton*       m_pFillColorToolButton;
     CustomToolButton*       m_pMaterialToolButton;

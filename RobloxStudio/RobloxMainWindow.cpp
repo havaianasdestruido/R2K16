@@ -226,6 +226,7 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 #ifdef RBX_STUDIO_RIBBON_NATIVE
 , m_pNativeToolBar(NULL)
 , m_LastDirectory(".")
+, m_pQuickAccessConfigDialog(NULL)
 #endif
 , m_fileOpenHandled(false)
 , m_BuildMode(BM_ADVANCED)
@@ -1246,6 +1247,32 @@ void RobloxMainWindow::setupNativeToolBar()
 		return xmlVisible;
 	};
 
+	// Customize Quick Access, with the ribbon's exact toggle
+	// semantics (RobloxRibbonMainWindow::customizeQuickAccess:
+	// create the dialog once, hide it if visible, otherwise
+	// show and raise). The dialog's accept path now applies
+	// to quickAccessToolBar() through RobloxQuickAccessConfig
+	// and the result is saved by saveApplicationStates(), so
+	// the action NativeToolBar appends is live instead of
+	// disabled-and-warned. It is the same QAction in the
+	// bar, the overflow menu and the bar's context menu, so
+	// every entry point toggles the one dialog.
+	host.customizeQuickAccess = [this]()
+	{
+		if (!m_pQuickAccessConfigDialog)
+			m_pQuickAccessConfigDialog = new QuickAccessConfigDialog(this);
+
+		if (m_pQuickAccessConfigDialog->isVisible())
+		{
+			m_pQuickAccessConfigDialog->hide();
+		}
+		else
+		{
+			m_pQuickAccessConfigDialog->show();
+			m_pQuickAccessConfigDialog->raise();
+		}
+	};
+
 	host.separateActionByActivationMethod =
 		FFlag::StudioSeparateActionByActivationMethod;
 
@@ -1295,19 +1322,6 @@ void RobloxMainWindow::setupNativeToolBar()
 	QList<QMenu*> menus = findChildren<QMenu*>();
 	for (int i = 0; i < menus.length(); i++)
 		connect(menus.at(i), SIGNAL(aboutToShow()), &UpdateUIManager::Instance(), SLOT(onMenuShow()), Qt::UniqueConnection);
-
-	// The customizeQuickAccess host hook is intentionally left
-	// unset: RobloxQuickAccessConfig no longer dereferences
-	// ribbonBar() on this backend (fenced in wave 11), so the
-	// dialog would open, but its accept path only updates the
-	// stored action collection -- nothing applies it to
-	// nativeToolBar()->quickAccessToolBar() or saves it
-	// (saveApplicationStates skips the quick-access save
-	// natively for the same reason). Opening a dialog whose
-	// changes silently do nothing would be a fake; instead
-	// NativeToolBar disables customizeQuickAccessAction and
-	// names it in warnings() until that retarget lands in the
-	// quick-access front, which then sets this hook.
 
 	m_pNativeToolBar->setRecentFiles(getRecentFiles());
 
