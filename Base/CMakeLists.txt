@@ -38,6 +38,12 @@ elseif(RBX_LINUX)
   # into Base so the roblox shared library carries it; installing
   # the handler is entry-point work (Phase 58/71), not done here.
   list(APPEND SOURCES rbx/Linux/CrashReporterLinux.cpp)
+  # Phase 22: RBX::CPUCount (HardwareInfo.cpp) backed by the Phase 20
+  # SystemUtil queries on Linux; the GeekInfo path in that file stays
+  # for the platforms that have it. Other platforms do not gain this
+  # source here -- their project files already decide it -- so only
+  # the Linux build changes. See docs/linux-time-cpu.md.
+  list(APPEND SOURCES HardwareInfo.cpp)
 endif(ANDROID)
 
 list(APPEND HEADERS include/HardwareInfo.h)
