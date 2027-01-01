@@ -133,7 +133,7 @@ public Q_SLOTS:
 	void SetPluginEnabled(int assetId, bool enabled);
 	void UninstallPlugin(int assetId);
 
-#ifdef Q_WS_WIN32 // must be Q_WS_WIN32 so moc picks it up
+#if defined(Q_OS_WIN) || defined(Q_WS_WIN32) // Q_WS_WIN32 kept for the Qt 4 moc rule; see docs/linux-qt6-plan.md step 3
 	bool OpenVideoFolder();
 	void UploadVideo(const QString &token, bool doPost, int postSetting, const QString &title);
 #endif

@@ -10,7 +10,6 @@
 #include <QDockWidget>
 #include <QToolButton>
 #include <QStyledItemDelegate>
-#include <QDesktopWidget>
 #include <QScrollBar>
 #include <QMouseEvent>
 #include <QClipboard>
@@ -1758,7 +1757,7 @@ void DebuggerToolTipWidget::computeToolTipSize()
     
 	//calculate available height and width
 	QPoint pos(x(), y());
-    QRect desktopRect = QApplication::desktop()->availableGeometry(pos);
+    QRect desktopRect = rbxAvailableGeometry(pos);
     int maxWidth = desktopRect.right() - pos.x() - 5 - 5;
     int maxHeight = desktopRect.bottom() - pos.y() - 5 - 5;
     if (columnsWidth > maxWidth)

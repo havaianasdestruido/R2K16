@@ -5,6 +5,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 
 // Qt Headers
 #include <Qt>
@@ -12,7 +13,6 @@
 #include <QObject>
 #include <QResource>
 #include <QtCore>
-#include <QDesktopWidget>
 
 //Roblox Headers
 #include "script/ScriptContext.h"
@@ -1124,7 +1124,7 @@ namespace Studio {
             xPos = positionRange.x();
             yPos = positionRange.y();
 
-            QRect screenBounds = QApplication::desktop()->screenGeometry(m_focusProxy);
+            QRect screenBounds = rbxScreenGeometry(m_focusProxy);
 
             yPos += positionRange.height();
 
@@ -1255,9 +1255,9 @@ namespace Studio {
 
         QRect screenBounds;
         if (focusWidget)
-            screenBounds = QApplication::desktop()->screenGeometry(focusWidget);
+            screenBounds = rbxScreenGeometry(focusWidget);
         else
-            screenBounds = QApplication::desktop()->screenGeometry();
+            screenBounds = rbxScreenGeometry();
 
         // Snapping to screen bounds using alternative positions
         if (finalPosition.x() + toolTipLabel->width() + SCREEN_EDGE_MARGIN > screenBounds.x() + screenBounds.width())

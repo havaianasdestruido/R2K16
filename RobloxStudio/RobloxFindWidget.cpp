@@ -10,7 +10,6 @@
 #include <QObject>
 #include <QResource>
 #include <QtCore>
-#include <QDesktopWidget>
 #include <QTextDocument>
 
 #include "V8DataModel/PlayerGui.h"

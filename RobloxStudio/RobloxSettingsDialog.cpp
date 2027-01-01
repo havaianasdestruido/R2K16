@@ -271,7 +271,7 @@ SelectionPropertyTree::SelectionPropertyTree(QWidget* parent)
 
 SelectionPropertyTree::~SelectionPropertyTree()
 {
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
     // On Mac, intermittent crash during deletion of GlobalAdvancedSetting requires us to explictly remove selection (if any)
     if (m_selection)
         m_selection->clearSelection();

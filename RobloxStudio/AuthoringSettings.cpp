@@ -214,7 +214,7 @@ AuthoringSettings::AuthoringSettings()
 	,clearOutputOnStart(true)
 	,doSettingsChangedGAEvents(false)
     // Script Editor
-#ifdef Q_WS_WIN32
+#ifdef Q_OS_WIN
     ,editorFont("Courier New",10)
 #else
     ,editorFont("Courier New",14)

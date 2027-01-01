@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "PropertyItems.h"
 
 // Qt Headers
@@ -15,7 +16,6 @@
 #include <QFileDialog>
 #include <QMouseEvent>
 #include <QApplication>
-#include <QDesktopWidget>
 #include <QPainter>
 #include <QSettings>
 #include <QPixmapCache>
@@ -3316,7 +3316,7 @@ QPoint PropertyItem::computePopupLocation(const QSize &pickerFrameSize)
 	QPoint location;
 
 	QRect rect = getTreeWidget()->visualItemRect(this);		
-	QRect screen = QApplication::desktop()->availableGeometry(getTreeWidget());	
+	QRect screen = rbxAvailableGeometry(getTreeWidget());	
 
 	if (getTreeWidget()->mapToGlobal(QPoint(0, rect.bottom())).y() + pickerFrameSize.height() <= screen.height()) 
 		location = getTreeWidget()->mapToGlobal(rect.bottomLeft()); 

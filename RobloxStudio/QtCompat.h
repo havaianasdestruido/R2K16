@@ -77,3 +77,96 @@ inline int rbxWheelEventDelta(QWheelEvent* event)
     return event->delta();
 #endif
 }
+
+// QDesktopWidget and QApplication::desktop() were removed in
+// Qt 6; QScreen is the replacement. The helpers below keep the
+// old call shapes (widget, point, or primary screen) and the old
+// semantics: geometry of the screen the widget/point is on,
+// available geometry excluding window-manager struts, and the
+// primary screen's physical DPI. On Qt 4 they are the desktop()
+// calls verbatim. A null screen (no display yet) yields an empty
+// rect / 0 DPI instead of dereferencing null, which the old code
+// could not express because desktop() never returned null.
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QGuiApplication>
+#include <QScreen>
+#include <QWidget>
+
+inline QScreen* rbxScreenForWidget(QWidget* widget)
+{
+    if (widget && widget->screen())
+        return widget->screen();
+    return QGuiApplication::primaryScreen();
+}
+
+inline QScreen* rbxScreenForPoint(const QPoint& point)
+{
+    if (QScreen* screen = QGuiApplication::screenAt(point))
+        return screen;
+    return QGuiApplication::primaryScreen();
+}
+#else
+#include <QApplication>
+#include <QDesktopWidget>
+#include <QWidget>
+#endif
+
+inline QRect rbxScreenGeometry(QWidget* widget)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen* screen = rbxScreenForWidget(widget);
+    return screen ? screen->geometry() : QRect();
+#else
+    return QApplication::desktop()->screenGeometry(widget);
+#endif
+}
+
+inline QRect rbxScreenGeometry(const QPoint& point)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen* screen = rbxScreenForPoint(point);
+    return screen ? screen->geometry() : QRect();
+#else
+    return QApplication::desktop()->screenGeometry(point);
+#endif
+}
+
+inline QRect rbxScreenGeometry()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen* screen = QGuiApplication::primaryScreen();
+    return screen ? screen->geometry() : QRect();
+#else
+    return QApplication::desktop()->screenGeometry();
+#endif
+}
+
+inline QRect rbxAvailableGeometry(QWidget* widget)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen* screen = rbxScreenForWidget(widget);
+    return screen ? screen->availableGeometry() : QRect();
+#else
+    return QApplication::desktop()->availableGeometry(widget);
+#endif
+}
+
+inline QRect rbxAvailableGeometry(const QPoint& point)
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen* screen = rbxScreenForPoint(point);
+    return screen ? screen->availableGeometry() : QRect();
+#else
+    return QApplication::desktop()->availableGeometry(point);
+#endif
+}
+
+inline int rbxPhysicalDpiX()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen* screen = QGuiApplication::primaryScreen();
+    return screen ? static_cast<int>(screen->physicalDotsPerInchX()) : 0;
+#else
+    return QApplication::desktop()->physicalDpiX();
+#endif
+}

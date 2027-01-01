@@ -32,7 +32,7 @@
     #include "SharedLauncher.h"
 #endif
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
     #ifndef _DEBUG
         #define ENABLE_BREAKPAD_CRASH_REPORTER
     #endif

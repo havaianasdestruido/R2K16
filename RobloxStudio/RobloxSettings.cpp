@@ -255,7 +255,7 @@ QString RobloxSettings::getTempLocation()
 QString RobloxSettings::getResourcesFolder()
 {
 	QString resourcesFolder = QApplication::applicationDirPath();
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	resourcesFolder += "/../Resources";
 #endif
 	return resourcesFolder;

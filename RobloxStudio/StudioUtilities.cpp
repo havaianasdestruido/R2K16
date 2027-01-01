@@ -182,7 +182,7 @@ namespace StudioUtilities
 				compound += ticket;
 
 				RBX::Http http(compound.c_str());
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 				http.setAuthDomain(::GetBaseURL());
 #else
 				http.additionalHeaders["RBXAuthenticationNegotiation:"] = ::GetBaseURL();

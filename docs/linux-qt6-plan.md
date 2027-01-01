@@ -1,6 +1,6 @@
 # Roblox Studio Qt 6 migration plan (Phase 70, wave 8)
 
-> **Status: steps 1-2 executed (wave 9); steps 3-8 pending.**
+> **Status: steps 1-3 executed (wave 9); steps 4-8 pending.**
 > Step 1 (CMake Qt 6 target beside the Qt 4 guard) landed with
 > `RBX_STUDIO_QT_MAJOR=4|6`, default 4 unchanged, AUTOMOC /
 > AUTOUIC / AUTORCC and C++17 on the Qt 6 target only, and a
@@ -138,6 +138,35 @@ spellings; `QDesktopWidget` + `QApplication::desktop()` (8 + 9)
 keeps the old path. Gate: same as step 2; no behaviour change on
 Windows/macOS by construction (macro equivalence reviewed per
 site, listed in the commit body).
+
+Executed (wave 9), with one spelling deviation from the text
+above, for dual-version correctness: `Q_WS_MAC` became
+`Q_OS_MACX`, not `Q_OS_MACOS`, because `Q_OS_MACOS` does not
+exist in Qt 4.8 (an `#ifdef` on it would silently disable the
+macOS code in the IDE build), while `Q_OS_MACX` is defined by
+Qt 4.8 on Mac OS X and by Qt 6 exactly when `Q_OS_MACOS` is.
+`Q_WS_WIN`/`Q_WS_WIN32`/`Q_OS_WIN32` became `Q_OS_WIN` (defined
+by both versions on Windows, 32- and 64-bit), and existing
+`Q_OS_MAC` became `Q_OS_MACX` (in Qt 6 `Q_OS_MAC` means any
+Darwin, including iOS; Studio is desktop-only). Two headers
+whose Windows-only `Q_OBJECT` class/slots sit under the guard
+(`RobloxStudioVerbs.h`, `RbxWorkspace.h`, both carrying a
+"must be Q_WS_WIN32 so moc picks it up" comment) keep a dual
+`#if defined(Q_OS_WIN) || defined(Q_WS_WIN32)` guard: moc
+predefines no platform macro (verified with system Qt 6.4.2
+moc), AUTOMOC passes the target's compile definitions (step 1
+defines `Q_OS_LINUX` for exactly this), and the Qt 4 MSBuild
+moc rule's view was not provable from here, so the old spelling
+stays as a fallback instead of risking a silently un-moc'd
+class on Windows. Remaining `Q_WS_*` sites are the step 5
+web-view file (1) and the step 6 ribbon file (5).
+`QDesktopWidget`/`desktop()` sites (9 calls, 8 includes) go
+through `rbxScreenGeometry`/`rbxAvailableGeometry`/
+`rbxPhysicalDpiX` in `QtCompat.h` (QScreen on Qt 6, the old
+calls on Qt 4; include-only files just lost the include).
+Declared build state: the helpers compile and run against
+system Qt 6.4.2 (offscreen) in isolation; no Studio target
+build and no Qt 4 IDE build was run.
 
 ### Step 4 — QRegExp → QRegularExpression
 

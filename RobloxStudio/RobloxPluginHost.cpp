@@ -611,7 +611,7 @@ void RobloxPluginHost::onCreateButton(int toolbarID,int actionID,QString text,QS
 
 	if ( !iconName.isEmpty() )
 	{ 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 		iconName.replace('\\',QDir::separator());
 #endif
 		// set icon for action (safe to call this method as we should be in MainThread)

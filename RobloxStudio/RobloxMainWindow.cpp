@@ -32,7 +32,6 @@
 #include <QPrintPreviewDialog>
 #include <QPageSetupDialog>
 #include <QResource>
-#include <QDesktopWidget>
 #include <QNetworkProxy>
 #include <QtConcurrentRun>
 
@@ -230,7 +229,7 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
             // can't set window flags in constructor because other ones are appended that we don't want
             m_splashScreen = new QSplashScreen(this,QPixmap(":/images/RobloxStudioSplash.png"));
 
-#ifdef Q_WS_WIN32
+#ifdef Q_OS_WIN
             Qt::WindowFlags flags = Qt::SplashScreen | Qt::FramelessWindowHint;
 #else
             // Qt::Tool makes the window on top of the Z order on Mac
@@ -757,7 +756,7 @@ void RobloxMainWindow::causeCrash()
 
 bool RobloxMainWindow::checkUpdater(bool showUpdateOptionsDialog, const QString& initDoneEventName) const
 {
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	QString bootstrapper = QCoreApplication::applicationFilePath(); 
 	if(bootstrapper.lastIndexOf("RobloxStudio") > -1)
 		bootstrapper = bootstrapper.replace(bootstrapper.lastIndexOf("RobloxStudio"), 12, "RobloxStudio.app/Contents/MacOS/RobloxStudio");
@@ -931,7 +930,7 @@ bool RobloxMainWindow::eventFilter(QObject* watched,QEvent* evt)
 		}
 	}
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	// handle special file open command on Mac coming from Finder
 	if ( evt->type() == QEvent::FileOpen && watched == qApp )
 	{
@@ -1025,7 +1024,7 @@ void RobloxMainWindow::toggleFullScreen(bool state)
 	setWindowState(windowState() ^ Qt::WindowFullScreen);
 
     // Toggle fullscreen glitches with layout on Mac for Ribbon Bar (send event to update layout)
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	if (isRibbonStyle())
 	{
         Qtitan::RibbonPage* pPage = ribbonBar()->getPage(ribbonBar()->currentIndexPage());
@@ -1197,7 +1196,7 @@ bool RobloxMainWindow::requestDocClose(IRobloxDoc& doc, bool closeIfLastDoc)
 	    actionStartPage->setChecked(false);
 	else if ( doc.docType() == IRobloxDoc::OBJECTBROWSER )
 	    objectBrowserAction->setChecked(false);
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
     // On Mac, if we do not make the IDE document current then it results in DE7073
     // Combination of QWidget and ViewBase creation coupled with deletion of IDE document
     // without making it current results in non responding keyboard (?)
@@ -2277,7 +2276,7 @@ void RobloxMainWindow::assignAccelerators()
     QtUtilities::setActionShortcuts(*zoomOutAction, QList<QKeySequence>() << QKeySequence(QKeySequence::ZoomOut) << QKeySequence("Ctrl+_"));
 
     shortcuts.clear();
-#ifndef Q_WS_MAC
+#ifndef Q_OS_MACX
 	// TODO: remove shortcut collision for debugger action - stepinto
 	QtUtilities::setActionShortcuts(*stepIntoAction,shortcuts);
     // F11 works differently on Mac

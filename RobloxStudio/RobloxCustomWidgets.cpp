@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "RobloxCustomWidgets.h"
 
 // Qt Headers
@@ -18,7 +19,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidgetItem>
-#include <QDesktopWidget>
 #include <QtCore>
 
 // Roblox Headers
@@ -583,7 +583,7 @@ void CustomToolButton::showPopupFrame()
 QPoint CustomToolButton::getPopupLocation(const QSize &pickerFrameSize)
 {
 	QPoint location;
-	QRect screen = QApplication::desktop()->availableGeometry(this);
+	QRect screen = rbxAvailableGeometry(this);
 	QRect rect = this->rect();
 
 	if (mapToGlobal(QPoint(0, rect.bottom())).y() + pickerFrameSize.height() <= screen.height()) 
@@ -822,7 +822,7 @@ QString ImagePickerWidget::getImageUrl(const QString& lastValue, const QPoint& l
 
 QPoint ImagePickerWidget::moveLocationIntoMonitor(const QPoint& location)
 {
-	QRect monitorGeometry = QApplication::desktop()->screenGeometry(location);
+	QRect monitorGeometry = rbxScreenGeometry(location);
 	QSize frameSize = size();
 	QPoint minLocation = monitorGeometry.topLeft();
 	QPoint maxLocation = monitorGeometry.bottomRight() - QPoint(frameSize.width(), frameSize.height());

@@ -188,7 +188,7 @@ bool QOgreWidget::eventFilter(QObject * watched, QEvent * evt)
 	}
 
 	// This is needed for Modal Dialog Show/Hide on Mac	
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	if ( eventType == QEvent::ActivationChange || eventType == QEvent::FocusIn || eventType == QEvent::FocusOut )
 	{
 		if (rect().contains(mapFromGlobal(QCursor::pos())))
@@ -276,7 +276,7 @@ void QOgreWidget::enterEvent(QEvent *)
 	if(!m_pRobloxView)
 		return;
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	if ( QApplication::activeWindow() != &UpdateUIManager::Instance().getMainWindow() )
 		return;
 #endif
@@ -290,7 +290,7 @@ void QOgreWidget::enterEvent(QEvent *)
 
 void QOgreWidget::leaveEvent(QEvent *)
 {
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	if (m_bIgnoreLeaveEvent)
 	{
 		m_bIgnoreLeaveEvent = false;
@@ -307,7 +307,7 @@ void QOgreWidget::leaveEvent(QEvent *)
 	//disable mouse tracking
 	setMouseTracking(false);
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	setCursor(Qt::ArrowCursor);
 #endif
 }
@@ -538,7 +538,7 @@ void QOgreWidget::dragEnterEvent(QDragEnterEvent *evt)
         }
 	}
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	if (m_bMouseCommandInvoked)
 	{
 		QApplication::setOverrideCursor(Qt::ClosedHandCursor);
@@ -576,7 +576,7 @@ void QOgreWidget::dropEvent(QDropEvent *evt)
 	if (!m_pRobloxView || !pMimeData)
 		return QWidget::dropEvent(evt);
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	QApplication::restoreOverrideCursor();
 #endif
 
@@ -598,7 +598,7 @@ void QOgreWidget::dragLeaveEvent(QDragLeaveEvent *evt)
 
 	m_pRobloxView->cancelDropOperation(m_bMouseCommandInvoked);
 
-#ifdef Q_WS_MAC
+#ifdef Q_OS_MACX
 	QApplication::restoreOverrideCursor();
 	leaveEvent(NULL);
 #endif
@@ -606,7 +606,7 @@ void QOgreWidget::dragLeaveEvent(QDragLeaveEvent *evt)
 	evt->accept();
 }
 
-#ifdef Q_WS_WIN
+#ifdef Q_OS_WIN
 bool QOgreWidget::winEvent(MSG * msg, long * result)
 {
 	if ( (msg->message == WM_KEYUP) && //key up

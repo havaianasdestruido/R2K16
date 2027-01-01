@@ -293,7 +293,7 @@ void DocDockWidget::onFocusChanged(QWidget* oldWidget,QWidget* newWidget)
         RobloxDocManager::Instance().setCurrentDoc(&m_Doc);
 }
 
-#ifdef Q_WS_WIN32
+#ifdef Q_OS_WIN
 /**
  * Windows event callback to handle the end of the window drag operation.
  *  This is the only way to detect when the mouse button has been released during a

@@ -64,7 +64,7 @@ class QOgreWidget : public QWidget
 		/*override*/void dropEvent(QDropEvent *evt);
 		/*override*/void dragLeaveEvent(QDragLeaveEvent *evt);
 
-#ifdef Q_WS_WIN
+#ifdef Q_OS_WIN
 		virtual bool winEvent(MSG * msg, long * result);
 #endif
 		

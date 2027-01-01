@@ -50,7 +50,7 @@ protected:
     virtual bool event(QEvent* event);
     virtual QSize sizeHint() const { return maximumSize(); }
 
-#ifdef Q_WS_WIN32
+#ifdef Q_OS_WIN
     virtual bool winEvent(MSG* msg,long* result);
 #endif
 

@@ -32,11 +32,11 @@
 #include <QtCore/QProcess>
 #include <QtCore/QCoreApplication>
 
-#if defined(Q_OS_MAC)
+#if defined(Q_OS_MACX)
 #include "client/mac/handler/exception_handler.h"
 #elif defined(Q_OS_LINUX)
 #include "client/linux/handler/exception_handler.h"
-#elif defined(Q_OS_WIN32)
+#elif defined(Q_OS_WIN)
 #include "client/windows/handler/exception_handler.h"
 #endif
 
@@ -75,7 +75,7 @@ bool launcher(const char* program, const char* const arguments[])
 }
 
 
-#if defined(Q_OS_WIN32)
+#if defined(Q_OS_WIN)
 bool DumpCallback(const wchar_t* _dump_dir,
 				const wchar_t* _minidump_id,
 				void* context,
@@ -91,7 +91,7 @@ bool DumpCallback(const char* _dump_dir,
 	Q_UNUSED(_dump_dir);
 	Q_UNUSED(_minidump_id);
 	Q_UNUSED(context);
-#if defined(Q_OS_WIN32)
+#if defined(Q_OS_WIN)
 	Q_UNUSED(assertion);
 	Q_UNUSED(exinfo);
 #endif
@@ -147,7 +147,7 @@ void GlobalHandler::setDumpPath(const QString& path)
 	QDir().mkpath(absPath);
 	Q_ASSERT(QDir().exists(absPath));
 
-#	if defined(Q_OS_WIN32)
+#	if defined(Q_OS_WIN)
 		d->handler_->set_dump_path(absPath.toStdWString());
 #	else
 		d->handler_->set_dump_path(absPath.toStdString());
@@ -159,10 +159,10 @@ void GlobalHandler::setReporter(const QString& reporter)
 	QString rep = reporter;
 
 	if(!QDir::isAbsolutePath(rep)) {
-#		if defined(Q_OS_MAC)
+#		if defined(Q_OS_MACX)
 			// TODO(AlekSi) What to do if we are not inside bundle?
 			rep = QDir::cleanPath(qApp->applicationDirPath() + QLatin1String("/../Resources/") + rep);
-#		elif defined(Q_OS_LINUX) || defined(Q_OS_WIN32)
+#		elif defined(Q_OS_LINUX) || defined(Q_OS_WIN)
 			// MAYBE(AlekSi) Better place for Linux? libexec? or what?
 			rep = QDir::cleanPath(qApp->applicationDirPath() + QLatin1String("/") + rep);
 #		else
@@ -174,7 +174,7 @@ void GlobalHandler::setReporter(const QString& reporter)
 	Q_ASSERT(QDir::isAbsolutePath(rep));
 
 	// add .exe for Windows if needed
-#	if defined(Q_OS_WIN32)
+#	if defined(Q_OS_WIN)
 		if(!QDir().exists(rep)) {
 			rep += QLatin1String(".exe");
 		}

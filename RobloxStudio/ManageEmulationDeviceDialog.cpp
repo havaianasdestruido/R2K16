@@ -8,7 +8,6 @@
 
 // Qt Headers
 #include <QApplication>
-#include <QDesktopWidget>
 #include <QDir>
 #include <QFileDialog>
 #include <QMessageBox>

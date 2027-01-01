@@ -275,7 +275,7 @@ public:
 			// NOTE: Using QStyledItemDelegate::sizeHint we can get wrong results on Mac in Ribbon mode
 			// so using the default height computation - (fontMetrics.height + margin) will be the height
 			m_docHeight = optionV4.fontMetrics.height() + kSADocTopMargin;
-#ifdef Q_WS_WIN
+#ifdef Q_OS_WIN
 			// on windows in ribbon style the margin is smaller
 			if (UpdateUIManager::Instance().getMainWindow().isRibbonStyle())
 				m_docHeight = m_docHeight - kSADocTopMargin/2;

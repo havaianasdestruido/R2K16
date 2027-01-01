@@ -4,6 +4,7 @@
  */
 
 #include "stdafx.h"
+#include "QtCompat.h"
 #include "AddEmulationDeviceDialog.h"
 
 // Qt Headers
@@ -12,7 +13,6 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QApplication>
-#include <QDesktopWidget>
 
 // Roblox Studio Headers
 #include "AuthoringSettings.h"
@@ -33,7 +33,7 @@ AddEmulationDeviceDialog::AddEmulationDeviceDialog(QWidget* Parent)
 	setFixedSize(size());
 	setWindowFlags(Qt::MSWindowsFixedSizeDialogHint);
 
-	m_UI.dpiValue->setText(QString("%1 DPI").arg(QApplication::desktop()->physicalDpiX()));
+	m_UI.dpiValue->setText(QString("%1 DPI").arg(rbxPhysicalDpiX()));
     
     connect(m_UI.cancelButton, SIGNAL(clicked()), this, SLOT(onCancel()));
     connect(m_UI.okButton, SIGNAL(clicked()), this, SLOT(submitDevice()));
@@ -55,7 +55,7 @@ void AddEmulationDeviceDialog::onCancel()
 
 void AddEmulationDeviceDialog::submitDevice()
 {
-	StudioDeviceEmulator::EmulationDevice device(m_UI.lineEditName->text(), QApplication::desktop()->physicalDpiX(), m_UI.spinBoxWidth->value(), m_UI.spinBoxHeight->value(), m_UI.checkBoxMobile->checkState());
+	StudioDeviceEmulator::EmulationDevice device(m_UI.lineEditName->text(), rbxPhysicalDpiX(), m_UI.spinBoxWidth->value(), m_UI.spinBoxHeight->value(), m_UI.checkBoxMobile->checkState());
 
     StudioDeviceEmulator::Instance().addDevice(device);
 
