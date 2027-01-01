@@ -81,11 +81,13 @@ This is the known list — the same packages the setup script installs:
 ```sh
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  build-essential cmake pkg-config git \
+  build-essential cmake ninja-build pkg-config git \
   libboost-all-dev libssl-dev libcurl4-openssl-dev \
   libsdl2-dev libtbb-dev zlib1g-dev \
+  libopenal-dev libsndfile1-dev \
   libgl1-mesa-dev libegl1-mesa-dev libx11-dev \
-  libpng-dev libfreetype-dev libfontconfig1-dev
+  libpng-dev libfreetype-dev libfontconfig1-dev \
+  qt6-base-dev qt6-base-dev-tools
 ```
 
 Why each group is there:
@@ -106,6 +108,13 @@ Why each group is there:
 - `libgl1-mesa-dev libegl1-mesa-dev libx11-dev` — desktop GL/EGL/X11
   headers for the `-lGL -lX11` link line today and the Phase 40 GL
   context later.
+- `libopenal-dev libsndfile1-dev` — Phase 15/16 audio: OpenAL Soft
+  backend plus the libsndfile decoder it loads through.
+- `qt6-base-dev qt6-base-dev-tools` — system Qt 6 >= 6.2 for Studio
+  (Phase 70/71, `RBX_STUDIO_QT_MAJOR=6`): Core/Gui/Widgets/Network/
+  Xml/PrintSupport/Concurrent plus moc/uic/rcc. No QtWebEngine (web
+  views use the system browser). `scripts/bootstrap-linux.sh`
+  installs this same list; `--print-packages apt` prints it exactly.
 
 ### Arch (pacman) — equivalents, not tested
 
@@ -117,9 +126,9 @@ for your Arch flavour, fix it here in the same commit that proves it.
 sudo pacman -S --needed \
   base-devel cmake pkgconf git \
   boost openssl curl \
-  sdl2 onetbb zlib \
+  sdl2 onetbb zlib openal libsndfile \
   mesa libglvnd libx11 \
-  libpng freetype2 fontconfig
+  libpng freetype2 fontconfig qt6-base
 ```
 
 ### Fedora (dnf) — equivalents, not tested
@@ -130,9 +139,9 @@ Same warning: usual Fedora equivalents, not tested against this branch.
 sudo dnf install \
   gcc gcc-c++ make cmake pkgconf-pkg-config git \
   boost-devel openssl-devel libcurl-devel \
-  SDL2-devel tbb-devel zlib-devel \
+  SDL2-devel tbb-devel zlib-devel openal-soft-devel libsndfile-devel \
   mesa-libGL-devel mesa-libEGL-devel libX11-devel \
-  libpng-devel freetype-devel fontconfig-devel
+  libpng-devel freetype-devel fontconfig-devel qt6-qtbase-devel
 ```
 
 Phase 19 is the dependency lockfile: the exact apt list for the CI image
