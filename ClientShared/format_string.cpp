@@ -74,11 +74,17 @@ std::string vformat(const char *fmt, va_list argPtr) {
     const int bufSize = 161;
 	char stackBuffer[bufSize];
 
-#if defined(__linux__)
-    // On Linux va_list may be an array type, so the sizing call below
-    // would consume argPtr and leave the formatting call reading past
-    // the arguments. Size with a copy; format with the original.
-    // Other platforms keep the historical single-list path unchanged.
+#if defined(__APPLE__) || defined(__ANDROID__) || defined(__linux__)
+    // On the POSIX platforms above va_list may be an array type
+    // (x86_64 SysV: Linux, macOS on Intel, Android x86_64; a plain
+    // pointer on 32-bit ARM Android), so the sizing call below would
+    // consume argPtr and leave the formatting call reading past the
+    // arguments. Size with a copy; format with the original. Where
+    // va_list is a struct passed by value (AAPCS64) the copy is
+    // harmless, and va_copy is C99/C++11, so every toolchain that
+    // takes the POSIX shim above provides it. Windows keeps the
+    // historical single-list path unchanged: MSVC passes va_list by
+    // value, so _vscprintf cannot consume the caller's list there.
     va_list sizeArgPtr;
     va_copy(sizeArgPtr, argPtr);
     int actualSize = _vscprintf(fmt, sizeArgPtr) + 1;
