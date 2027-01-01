@@ -568,7 +568,15 @@ void UpdateUIManager::updateToolbarTask()
     updateAction(*m_pRobloxMainWindow->rotateSelectionAction);
 	updateAction(*m_pRobloxMainWindow->zoomExtentsAction);
     
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// Native toolbar backend (docs/linux-ribbon.md): there is no
+	// QTitanRibbon bar to walk, so the classic toolbar/menu action
+	// update below is the whole update, whatever isRibbonStyle()
+	// reports. The ribbon walk stays for qtitan/Windows/macOS.
+	if (true)
+#else
 	if (!m_pRobloxMainWindow->isRibbonStyle())
+#endif
 	{
 		updateActions(m_pRobloxMainWindow->editCameraToolBar->actions());
 		updateActions(m_pRobloxMainWindow->runToolBar->actions());
@@ -578,6 +586,7 @@ void UpdateUIManager::updateToolbarTask()
 		updateActions(m_pRobloxMainWindow->scriptMenu->actions());
 		updateActions(m_pRobloxMainWindow->standardToolBar->actions());
 	}
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 	else
 	{
 		// Loop through every ribbon page, and group, and update all actions
@@ -619,6 +628,7 @@ void UpdateUIManager::updateToolbarTask()
 
 		updateAction(*m_pRobloxMainWindow->anchorAction); // Updated based on selection
 	}
+#endif // !RBX_STUDIO_RIBBON_NATIVE
 }
 
 void UpdateUIManager::updateActions(const QList<QAction*>& actions)
@@ -1425,6 +1435,11 @@ void UpdateUIManager::configureDockWidget(QDockWidget* dockWidget)
 	if(!m_pRobloxMainWindow->restoreDockWidget(dockWidget))
 		m_pRobloxMainWindow->addDockWidget(Qt::LeftDockWidgetArea, dockWidget);
 
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// Native backend: no ribbon "View > Show" group exists, so the
+	// dock toggle always lands on the classic view-tools toolbar.
+	m_pRobloxMainWindow->viewToolsToolBar->addAction(dockWidget->toggleViewAction());
+#else
 	if (!m_pRobloxMainWindow->isRibbonStyle())
 	{
 		m_pRobloxMainWindow->viewToolsToolBar->addAction(dockWidget->toggleViewAction());
@@ -1437,6 +1452,7 @@ void UpdateUIManager::configureDockWidget(QDockWidget* dockWidget)
 				pGroup->addAction(dockWidget->toggleViewAction(), Qt::ToolButtonTextBesideIcon);
 		}
 	}
+#endif // !RBX_STUDIO_RIBBON_NATIVE
 
 	dockWidget->toggleViewAction()->setIconVisibleInMenu(false);
 	QObject::disconnect(dockWidget->toggleViewAction(), SIGNAL(triggered(bool)), dockWidget, SLOT(_q_toggleView(bool)));
