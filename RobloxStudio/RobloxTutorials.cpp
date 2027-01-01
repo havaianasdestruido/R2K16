@@ -30,6 +30,11 @@
 #include "QtUtilities.h"
 #include "UpdateUIManager.h"
 #include "QDesktopServices.h"
+#ifdef RBX_LINUX
+#include "LinuxOpenUrl.h"
+#include <QDebug>
+#include <string>
+#endif
 
 #define COLLAPSED_SIZE 142
 #define EXPAND_THRESHOLD 300
@@ -113,7 +118,19 @@ void RobloxTutorials::linkClicked(const QUrl& url)
 		if (FFlag::StudioTutorialSeeAll && urlString.endsWith("Link="))
 		{
 			QUrl allTutorials(FString::StudioTutorialsSeeAllUrl.c_str(), QUrl::TolerantMode);
+#ifdef RBX_LINUX
+			// Linux has no embedded web view (docs/linux-webview.md):
+			// open in the system browser through the xdg-open layer,
+			// which validates the scheme and names a missing xdg-open
+			// instead of failing silently.
+			std::string openError;
+			if (RBX::LinuxOpenUrl::openUrlInSystemBrowser(
+					allTutorials.toString().toStdString(),
+					&openError) != RBX::LinuxOpenUrl::Opened)
+				qWarning() << QString::fromStdString(openError);
+#else
 			QDesktopServices::openUrl(allTutorials);
+#endif
 			return;
 		}
 
