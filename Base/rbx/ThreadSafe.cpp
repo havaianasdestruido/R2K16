@@ -1,5 +1,5 @@
-#include "rbx/boost.hpp"
-#include "rbx/ThreadSafe.h"
+#include "rbx/Boost.hpp" // Phase 21: on-disk case; lowercase only worked on Windows/macOS
+#include "rbx/threadsafe.h" // Phase 21: on-disk case
 #include "rbx/Debug.h"
 #include "rbx/atomic.h"
 
@@ -23,7 +23,9 @@ const unsigned long RBX::reentrant_concurrency_catcher::noThreadId = 4493024;
 RBX::reentrant_concurrency_catcher::scoped_lock::scoped_lock(RBX::reentrant_concurrency_catcher& m)
 	:m(m)
 {
-	const long threadId(GetCurrentThreadId());
+	// Phase 21: unsigned long, matching GetCurrentThreadId() and
+	// m.threadId; signed long truncated/sign-compared the id.
+	const unsigned long threadId(GetCurrentThreadId());
 	isChild = threadId == m.threadId;
 	if (isChild)
 		return;	// Ah ha! I'm a recursive lock request. Just go ahead :)
