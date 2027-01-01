@@ -99,6 +99,13 @@ if(RBX_LINUX)
   # add_subdirectory(App/util/Linux) below, which keys off
   # RBX_AUDIO_OPENAL. Non-Linux never includes it and keeps FMOD.
   include(OpenAL)
+  # Audio decoding (Phase 15/16): system libsndfile >= 1.1.0 for the
+  # OpenAL backend (97 of the 99 shipped sounds are MP3; see
+  # docs/linux-audio-decode.md). Included after OpenAL because it keys
+  # off RBX_AUDIO_OPENAL, and in root scope for the same
+  # imported-target visibility reason as above. Sets
+  # RBX_SNDFILE_LINK_LIBRARIES; non-Linux never includes it.
+  include(SndFile)
   # zlib has no cmake/Modules wrapper; find it here so its headers are
   # on the global include path before subdirectories are added, like
   # the other system dependencies. Guarded with TARGET so older CMake
@@ -239,10 +246,12 @@ add_subdirectory(Rendering)
 add_subdirectory(Network)
 add_subdirectory(App)
 if(RBX_LINUX)
-  # OpenAL Soft backend core (App/util/Linux/OpenALBackend.*). Narrow
-  # OBJECT library, ClientShared-style; creates no target unless
-  # RBX_AUDIO_OPENAL is on. Not yet called by SoundService, whose
-  # headers still name FMOD types -- that abstraction is Phase 16.
+  # OpenAL Soft backend core + libsndfile decoder
+  # (App/util/Linux/{OpenALBackend,AudioDecode}.*). Narrow OBJECT
+  # library, ClientShared-style; creates no target unless
+  # RBX_AUDIO_OPENAL is on. SoundService calls it through the neutral
+  # SoundBackend interface (Phase 16); AudioDecode is compiled in but
+  # not yet called by the backend (decode -> loadPcm still pending).
   add_subdirectory(App/util/Linux)
 endif()
 if(ANDROID)
@@ -289,6 +298,7 @@ if(UNIX)
       ${RBX_ZLIB_LINK_LIBRARIES}
       ${RBX_TBB_LINK_LIBRARIES}
       ${RBX_OPENAL_LINK_LIBRARIES}
+      ${RBX_SNDFILE_LINK_LIBRARIES}
       ${RBX_OPENGL_LINK_LIBRARIES}
       ${RBX_X11_LINK_LIBRARIES}
       ${RBX_THREADS_LINK_LIBRARIES}
