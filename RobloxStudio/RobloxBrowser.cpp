@@ -4,6 +4,22 @@
  */
 
 #include "stdafx.h"
+
+// Phase 70 step 5 (docs/linux-qt6-plan.md): RobloxBrowser (a QWebView) is QtWebKit,
+// which has no Qt 6 home. Decision (Pato, 2027-01-01,
+// docs/linux-webview.md): Linux Studio has no embedded web view;
+// URLs open in the system browser through LinuxOpenUrl
+// (xdg-open), and flows that read a result back out of the page
+// DOM stay unavailable on Linux until scoped a native fallback.
+// Popups, link delegation and the JS window-object bridge are
+// gone with the embedded view on Linux.
+// On Linux this is therefore an empty translation unit --
+// deliberately no stub implementation pretending the embedded
+// view exists. Windows/macOS keep QtWebKit from the vendored
+// Qt 4.8.5, unchanged. stdafx.h stays outside the fence, as in
+// every Studio source; it already fences its Qt 6 differences.
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+
 #include "RobloxBrowser.h"
 #include "FastLog.h"
 
@@ -181,3 +197,5 @@ void RobloxBrowser::paintEvent(QPaintEvent* event)
     QWebView::paintEvent(event);
     drawLoadingWatermark();
 }
+
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
