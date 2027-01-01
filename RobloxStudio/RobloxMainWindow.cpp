@@ -234,8 +234,10 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 , m_editScriptActions("EditScript", &studioAnalytics)
 , m_mouseActions("ManipulatePart", &studioAnalytics)
 , m_inserts("Inserts", &studioAnalytics)
+#ifndef RBX_LINUX
 , m_cookieConstraintChecker(NULL)
 , m_cookieConstraintCheckDone(NULL)
+#endif
 {
 	try
 	{
@@ -588,6 +590,18 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
             boost::bind(&RobloxMainWindow::onPropertyChanged,this,_1));
         onPropertyChanged(NULL);
 
+#ifdef RBX_LINUX
+		// No embedded web view on Linux (docs/linux-webview.md):
+		// the cookie-constraint check loaded the base URL in a
+		// hidden QWebView to sync WebKit cookies, and there is
+		// no WebKit user to sync. Skip it by name instead of
+		// pretending the constraint was checked; HTTP-layer
+		// authentication stands on its own.
+		if (FFlag::StudioEarlyCookieConstraintCheckGlobal ||
+			RobloxSettings::getBaseURL().contains("robloxlabs", Qt::CaseInsensitive))
+			RBX::StandardOut::singleton()->printf(RBX::MESSAGE_INFO,
+				"Cookie constraint check skipped: no embedded web view on Linux");
+#else
         if (FFlag::StudioEarlyCookieConstraintCheckGlobal ||
 			RobloxSettings::getBaseURL().contains("robloxlabs", Qt::CaseInsensitive))
 		{
@@ -605,6 +619,7 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 			// if the window is destroyed from close we want to null it out here.
 			m_cookieConstraintChecker = NULL;
 		}
+#endif
         
 #ifdef _WIN32
         if ( showEventArg.isEmpty() ) 
@@ -3600,6 +3615,12 @@ void RobloxMainWindow::onIDEDocViewInitialized()
 
 void RobloxMainWindow::cookieConstraintCheckerLoadFinished(bool ok)
 {
+#ifdef RBX_LINUX
+	// Never connected on Linux: the checker QWebView does not
+	// exist (see the constructor). The slot stays declared so
+	// the moc surface is identical on every platform.
+	(void)ok;
+#else
 	RBXASSERT(m_cookieConstraintChecker);
 	if (!m_cookieConstraintChecker)
 		return;
@@ -3620,6 +3641,7 @@ void RobloxMainWindow::cookieConstraintCheckerLoadFinished(bool ok)
 		m_cookieConstraintChecker = NULL;
 		m_cookieConstraintCheckDone->exit();
 	}
+#endif
 }
 
 

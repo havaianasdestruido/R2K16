@@ -62,7 +62,9 @@ static const char* IDEArgument          = "-ide";
 
 class QLabel;
 class QSplashScreen;
+#ifndef RBX_LINUX
 class QWebView;
+#endif
 #ifdef RBX_STUDIO_RIBBON_NATIVE
 class NativeToolBar;
 class QuickAccessConfigDialog;
@@ -438,8 +440,13 @@ private:
 	bool					m_isRibbon; // whether we're in ribbon bar mode or classic
     bool                    m_fileOpenHandled;
 	bool                    m_IgnoreCloudEditDisconnect;
+#ifndef RBX_LINUX
+	// Cookie-constraint checker: an embedded QWebView load of
+	// the base URL. No embedded web view exists on Linux
+	// (docs/linux-webview.md), so neither member exists there.
 	QWebView*               m_cookieConstraintChecker;
 	QEventLoop*             m_cookieConstraintCheckDone;
+#endif
 
 	std::queue<InsertObjectItem> m_insertObjectItems;
 
