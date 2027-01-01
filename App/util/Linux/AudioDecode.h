@@ -3,9 +3,9 @@
 
 // Linux audio file decoding for the OpenAL Soft backend (Phase 15/16).
 //
-// Why this exists: OpenAL plays PCM buffers and decodes nothing, and
-// OpenALBackend::Buffer::decodeFile() therefore fails loudly. This is
-// the decoder that fills that gap, per docs/linux-audio-decode.md:
+// Why this exists: OpenAL plays PCM buffers and decodes nothing.
+// This is the decoder that fills that gap, per
+// docs/linux-audio-decode.md:
 // system libsndfile (>= 1.1.0; MP3 support only exists from 1.1.0 and
 // 97 of the 99 shipped sounds in content/sounds/ are MP3, the other
 // two in content/music/ are WAV). User audio reaches the same code by
@@ -22,10 +22,12 @@
 //
 // Output is always interleaved signed 16-bit PCM, ready for
 // OpenALBackend::Buffer::loadPcm(decoded.openALFormat(), decoded.data(),
-// decoded.byteCount(), decoded.sampleRate). Nothing here is called by
-// SoundService yet: its headers still name FMOD types, and wiring
-// decode -> loadPcm belongs with that Phase 16 abstraction. This layer
-// is the nucleus it will call, like the OpenAL backend core.
+// decoded.byteCount(), decoded.sampleRate). The callers are
+// OpenALBackend::Buffer::decodeFile()/decodeMemory(), which the
+// neutral SoundBackend implementation in OpenALBackend.cpp reaches
+// from createSoundFromMemory()/createStreamFromFile() -- so this is
+// on the live asset-load path, not a nucleus waiting for wiring.
+// docs/linux-audio.md describes the whole chain and its limits.
 //
 // Error model, same as OpenALBackend: bool plus a human-readable error
 // string. Unsupported/corrupt input, an MP3 on a libsndfile build
