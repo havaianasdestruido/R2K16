@@ -938,7 +938,11 @@ void RobloxMainWindow::handleCommandLineOptions()
 
 void RobloxMainWindow::moveEvent(QMoveEvent * event)
 {
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	QMainWindow::moveEvent(event);
+#else
 	RobloxRibbonMainWindow::moveEvent(event);
+#endif
 	updateEmbeddedFindPosition();
 }
 
@@ -1295,7 +1299,7 @@ void RobloxMainWindow::toggleFullScreen(bool state)
 	setWindowState(windowState() ^ Qt::WindowFullScreen);
 
     // Toggle fullscreen glitches with layout on Mac for Ribbon Bar (send event to update layout)
-#ifdef Q_OS_MACX
+#if defined(Q_OS_MACX) && !defined(RBX_STUDIO_RIBBON_NATIVE)
 	if (isRibbonStyle())
 	{
         Qtitan::RibbonPage* pPage = ribbonBar()->getPage(ribbonBar()->currentIndexPage());
@@ -3006,8 +3010,16 @@ void RobloxMainWindow::saveApplicationStates()
 	settings.setValue("rbxCommandHistory", m_pScriptComboBox->commandHistory());
 
 	//TODO: Move this to RobloxRibbonMainWindow.cpp
+#ifndef RBX_STUDIO_RIBBON_NATIVE
 	if (isRibbonStyle())
 		RobloxQuickAccessConfig::singleton().saveQuickAccessConfig();
+#endif
+	// Native: quick-access visibility is read from the saved
+	// configuration in setupNativeToolBar() but not written
+	// back here, because RobloxQuickAccessConfig still drives
+	// the Qtitan quick-access bar (its constructor dereferences
+	// ribbonBar()). Toolbar positions/sizes above do persist
+	// through saveState(), under the native settings keys.
 }
 
 void RobloxMainWindow::loadDefaultApplicationState()
@@ -3033,8 +3045,17 @@ void RobloxMainWindow::loadApplicationStates()
 {
 	if (isRibbonStyle()) // Ribbon mode saves to its own settings
 	{
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+		// Native page/selector/quick-access toolbars have
+		// different objectNames than the Qtitan ribbon, so the
+		// native layout gets its own keys instead of restoring
+		// (or overwriting) ribbon/classic state.
+		sGeometryKey = sGeometryKey.append("_native");
+		sWindowStateKey = sWindowStateKey.append("_native");
+#else
 		sGeometryKey = sGeometryKey.append("_ribbon");
 		sWindowStateKey = sWindowStateKey.append("_ribbon");
+#endif
 	}
 
 	//load all the positions and sizes for all dockWidgets and toolbars from memory.
