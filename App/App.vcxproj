@@ -2171,6 +2171,7 @@ cmd /c "exit /b 0"</Command>
     <ClCompile Include="util\RunningAverage.cpp" />
     <ClCompile Include="Util\RunStateOwner.cpp" />
     <ClCompile Include="util\ScriptInformationProvider.cpp" />
+    <ClCompile Include="util\SoundBackendFmod.cpp" />
     <ClCompile Include="util\SoundChannel.cpp" />
     <ClCompile Include="util\SoundEffect.cpp" />
     <ClCompile Include="util\SoundWorld.cpp" />
@@ -4783,6 +4784,7 @@ cmd /c "exit /b 0"</Command>
     <ClInclude Include="include\util\ScriptInformationProvider.h" />
     <ClInclude Include="include\util\Selectable.h" />
     <ClInclude Include="include\util\SimSendFilter.h" />
+    <ClInclude Include="include\util\SoundBackend.h" />
     <ClInclude Include="include\util\SoundChannel.h" />
     <ClInclude Include="include\util\SoundEffect.h" />
     <ClInclude Include="include\util\SoundWorld.h" />
