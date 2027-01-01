@@ -10,6 +10,7 @@
 // Qt headers
 #include <QDateTime>
 #include <QSettings>
+#include <QScopedPointer>
 #include <QStringList>
 #include <QTimer>
 
@@ -17,6 +18,53 @@
 #include "AuthenticationHelper.h"
 #include "Util/Http.h"
 #include "FastLog.h"
+
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+    // Phase 23 XDG layer: cookie persistence lives beside the Studio
+    // settings instead of Qt's default QSettings location.
+    #include "rbx/Linux/XdgPathsLinux.h"
+    #include <QFile>
+#endif
+
+namespace
+{
+// Cookie persistence store. Separate from the RobloxStudio settings
+// (a separate plist/ini file for StudioBrowser), as before. On Linux
+// it is $XDG_CONFIG_HOME/RobloxStudio/RobloxStudioBrowser.ini; when
+// the XDG config directory cannot be resolved or created, the empty
+// path makes QSettings report an access error instead of writing
+// session cookies somewhere nobody chose. The contents are still
+// plaintext (including .ROBLOSECURITY): keyring storage is Phase 55,
+// this only fixes location and permissions.
+QSettings* createCookieSettings()
+{
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+    std::string configDir;
+    if (!RBX::SystemUtil::Linux::ensureAppConfigDir("RobloxStudio", configDir))
+        return new QSettings(QString(), QSettings::IniFormat);
+    return new QSettings(
+        QString::fromStdString(configDir + "/RobloxStudioBrowser.ini"),
+        QSettings::IniFormat);
+#else
+    return new QSettings("Roblox", "RobloxStudioBrowser");
+#endif
+}
+
+// After a sync, tighten the cookie file to owner-only on Linux: it
+// holds session cookies and QSettings creates it with default
+// permissions. No-op elsewhere (and when there is no file yet).
+void restrictCookieFilePermissions(QSettings& settings)
+{
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+    const QString fileName = settings.fileName();
+    if (!fileName.isEmpty() && QFile::exists(fileName))
+        QFile::setPermissions(fileName,
+            QFile::ReadOwner | QFile::WriteOwner);
+#else
+    (void)settings;
+#endif
+}
+} // namespace
 
 typedef NetworkCookieList::const_iterator CookieListIterator;
 typedef CookieMap::const_iterator CookieMapIterator;
@@ -44,7 +92,8 @@ RobloxCookieJar::~RobloxCookieJar()
 void RobloxCookieJar::saveCookiesToDisk()
 {
 	// Do Not mix the RobloxStudio Settings with Cookies, create a separate plist file for StudioBrowser
-	QSettings settings("Roblox", "RobloxStudioBrowser");
+	QScopedPointer<QSettings> settingsPtr(createCookieSettings());
+	QSettings& settings = *settingsPtr;
 
 	for (CookieMapIterator outerIter = m_cookieMap.constBegin(); outerIter != m_cookieMap.constEnd(); ++outerIter) 
 	{
@@ -74,6 +123,7 @@ void RobloxCookieJar::saveCookiesToDisk()
 		// End the Setting Group for URL
 		settings.endGroup();
 		settings.sync();
+		restrictCookieFilePermissions(settings);
 	}
 }
 
@@ -121,11 +171,13 @@ bool RobloxCookieJar::setCookiesFromUrl(const NetworkCookieList& cookieList, con
 				nameToCookieMap.erase(nameToCookieMap.find((*iter).name()));
 
 				// Also delete immedietly from persistence for cookies that have expired
-				QSettings settings("Roblox", "RobloxStudioBrowser");
+				QScopedPointer<QSettings> settingsPtr(createCookieSettings());
+				QSettings& settings = *settingsPtr;
 				settings.beginGroup(hostName);
 				settings.remove((*iter).name());
 				settings.endGroup();
 				settings.sync();
+				restrictCookieFilePermissions(settings);
 				continue;
 
 			}
@@ -186,7 +238,8 @@ void RobloxCookieJar::loadCookiesFromDisk(const QString &url, bool authenticate)
 	if(m_cookieReadMap[url] != true)
 	{
 		// Do Not mix the RobloxStudio Settings with Cookies, create a separate plist file for StudioBrowser
-		QSettings settings("Roblox", "RobloxStudioBrowser");
+		QScopedPointer<QSettings> settingsPtr(createCookieSettings());
+		QSettings& settings = *settingsPtr;
 		QString cookieName, valueStr, cookieStr, expDateStr;
 
 		settings.beginGroup(url);
@@ -274,7 +327,8 @@ QString RobloxCookieJar::getCookieValue(const QString &hostURL, const QString& c
 	QString result;
 	QString hostName = url.host().mid(url.host().indexOf(QString(".")) + 1);
 
-	QSettings settings("Roblox", "RobloxStudioBrowser");
+	QScopedPointer<QSettings> settingsPtr(createCookieSettings());
+	QSettings& settings = *settingsPtr;
 	settings.beginGroup(hostName);
 	QStringList childKeys = settings.childKeys();
 
