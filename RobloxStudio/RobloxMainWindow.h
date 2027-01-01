@@ -39,7 +39,18 @@
 #include "ui_RBXMainWindow.h"
 #include "IRobloxDoc.h"
 #include "ScriptComboBox.h"
+#ifndef RBX_STUDIO_RIBBON_NATIVE
 #include "RobloxRibbonMainWindow.h"
+#endif
+// RBX_STUDIO_RIBBON_NATIVE is defined only by the Linux Studio
+// CMake target when RBX_STUDIO_RIBBON=native (the default; see
+// StudioRibbon.h and docs/linux-ribbon.md). The qtitan Linux
+// build and the Windows/macOS IDE projects never define it, so
+// they keep including RobloxRibbonMainWindow.h and inheriting
+// the QTitanRibbon window exactly as before. The native build
+// must not see that header at all: it includes <QtitanRibbon.h>
+// unconditionally and QTitanRibbon/include is not on the native
+// include path.
 
 static const char* FileLocationArgument = "-fileLocation";
 static const char* ScriptArgument       = "-script";
@@ -52,6 +63,9 @@ static const char* IDEArgument          = "-ide";
 class QLabel;
 class QSplashScreen;
 class QWebView;
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+class NativeToolBar;
+#endif
 
 class CustomToolButton;
 class RobloxInputConfigDialog;
@@ -93,7 +107,17 @@ struct InsertObjectItem
 	}
 };
 
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+// Native ribbon backend: plain QMainWindow plus the same
+// RBXMainWindow.ui action/menu/toolbar set the ribbon window
+// carried. The ribbon layout itself (pages, groups, quick
+// access, system menu) is built by NativeToolBar from
+// RobloxStudioRibbon.xml in setupNativeToolBar(); see
+// docs/linux-native-toolbar.md.
+class RobloxMainWindow: public QMainWindow, public Ui::RBXMainWindow
+#else
 class RobloxMainWindow: public RobloxRibbonMainWindow
+#endif
 {
 	Q_OBJECT
 
@@ -157,6 +181,20 @@ public:
 
 	eBuildMode getBuildMode() const 			{ return m_BuildMode; }
 	bool isRibbonStyle() const 					{ return m_isRibbon; }
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	// isRibbonStyle() keeps its layout meaning on the native
+	// backend: true means the ribbon layout (AuthoringSettings
+	// UIStyle == Ribbon, the default) rendered by NativeToolBar
+	// instead of QTitanRibbon, false means the classic
+	// menu/toolbar layout. Callers that used it to reach
+	// ribbonBar() must use nativeToolBar() here instead; there
+	// is no Qtitan object in this build.
+	NativeToolBar* nativeToolBar() const { return m_pNativeToolBar; }
+
+	// RobloxRibbonMainWindow::getDefaultSavePath parity; the
+	// qtitan/IDE builds inherit that one unchanged.
+	static QString getDefaultSavePath();
+#endif
 
 	QAction* getActionByName(const QString& actionName);
 
@@ -184,6 +222,12 @@ public Q_SLOTS:
 
 	bool openRecentFile(const QString& fileName);
 	void openStartPage(bool checked, QString optionalQueryParams = "");
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	// Native equivalent of the ribbon minimize toggle: hides or
+	// shows the NativeToolBar page toolbars, leaving the page
+	// selector and quick-access toolbars in place.
+	void toggleRibbonMinimize();
+#endif
 	
 	//common slot for handling document related actions
 	void commonSlot(bool isChecked);
@@ -270,6 +314,22 @@ private:
 
 	void setupLogging();
     void setupViewMenu();
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	// Build the NativeToolBar ribbon layout and bind every
+	// NativeToolBarHost hook to the Studio services the ribbon
+	// window reached directly. Called from the constructor at
+	// exactly the point setupRibbonBar() runs on the qtitan
+	// path, and only when isRibbonStyle().
+	void setupNativeToolBar();
+
+	// Recent-files / current-directory state the ribbon base
+	// class owned (RobloxRibbonMainWindow::getRecentFiles,
+	// setCurrentDirectory, updateRecentFile), same settings
+	// keys and semantics, for the native base class.
+	QStringList getRecentFiles() const;
+	void setCurrentDirectory(const QString& path);
+	void updateRecentFile(const QString& fileName);
+#endif
 	void setupSlots();
 	void setupCommandToolBar();
 	void setupCounterSender();
@@ -313,6 +373,10 @@ private:
     QString                 readyEventArg;
 
     ScriptComboBox*      m_pScriptComboBox;
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+	NativeToolBar*        m_pNativeToolBar;
+	QString               m_LastDirectory;
+#endif
     CustomToolButton*       m_pFillColorToolButton;
     CustomToolButton*       m_pMaterialToolButton;
 
