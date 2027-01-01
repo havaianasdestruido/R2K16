@@ -9,7 +9,9 @@
 // Qt Headers
 #include <QDomDocument>
 #include <QFile>
+#include <QFileInfo>
 #include <QDir>
+#include <QStringList>
 #include <QApplication>
 #include <QDesktopServices>
 
@@ -46,6 +48,23 @@
             return QString();
         return QString::fromStdString(configDir + "/RobloxSettings.ini");
     }
+
+    // AppSettings.xml locations on Linux, in order: beside the
+    // executable (portable/dev layout, as on Windows), the installed
+    // share directory (<prefix>/share/RobloxStudio for a binary in
+    // <prefix>/bin), and the per-user XDG data directory. Empty
+    // entries (unresolvable XDG) are skipped by the caller.
+    QStringList appSettingsFilePaths(const QString& executableFolder)
+    {
+        QStringList paths;
+        paths << executableFolder + "/AppSettings.xml";
+        paths << executableFolder + "/../share/RobloxStudio/AppSettings.xml";
+        const std::string dataDir =
+            RBX::SystemUtil::Linux::appDataDir("RobloxStudio");
+        if (!dataDir.empty())
+            paths << QString::fromStdString(dataDir + "/AppSettings.xml");
+        return paths;
+    }
     } // namespace
 #endif
 
@@ -61,7 +80,40 @@ AppSettings::AppSettings()
 , m_bIsImageModelAssetUploadEnabled(false)
 {
 	QString executableFolder = QApplication::applicationDirPath();
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+	// Installed Linux layout: AppSettings.xml may live in the share
+	// or XDG data directory instead of beside the executable. The
+	// content folder inside it is then relative to the directory the
+	// file was actually found in, not to the executable.
+	QString appSettingsFolder = executableFolder;
+	QFile file;
+	{
+		const QStringList candidates = appSettingsFilePaths(executableFolder);
+		for (int i = 0; i < candidates.size(); ++i)
+		{
+			file.setFileName(candidates.at(i));
+			if (file.exists())
+			{
+				appSettingsFolder = QFileInfo(candidates.at(i)).absolutePath();
+				break;
+			}
+		}
+		if (!file.exists())
+		{
+			// Honest failure: without AppSettings.xml there is no
+			// content folder and no base URL, and recoverAssets()
+			// would silently install empty ones. Name the paths
+			// tried instead of opening a Studio that cannot find
+			// its content.
+			qWarning("RobloxStudio: AppSettings.xml not found; tried: %s",
+				qPrintable(candidates.join(", ")));
+			file.setFileName(candidates.first());
+		}
+	}
+#else
+	const QString& appSettingsFolder = executableFolder;
 	QFile file(executableFolder + "/AppSettings.xml");
+#endif
 	if (file.open(QIODevice::ReadOnly))
 	{
 		QDomDocument doc("appSettings");
@@ -72,10 +124,16 @@ AppSettings::AppSettings()
 			{
 				QDomElement content = docElem.firstChildElement("ContentFolder");
 				QString dummy = content.text();
-				m_contentFolder = executableFolder + "/" + dummy;
+#if defined(RBX_LINUX) && !defined(__ANDROID__)
+				// The shipped AppSettings.xml writes ContentFolder with
+				// Windows separators ("..\..\..\content"), which
+				// never resolve on Linux.
+				dummy.replace('\\', '/');
+#endif
+				m_contentFolder = appSettingsFolder + "/" + dummy;
 
 				dummy.replace("content", "BuiltInPlugins");
-				m_builtInPluginsFolder = executableFolder + "/" + dummy;
+				m_builtInPluginsFolder = appSettingsFolder + "/" + dummy;
 
 				content = docElem.firstChildElement("BaseUrl");				
 				m_baseURL = content.text();
