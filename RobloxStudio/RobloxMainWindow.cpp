@@ -773,7 +773,7 @@ bool RobloxMainWindow::checkUpdater(bool showUpdateOptionsDialog, const QString&
 	QString showUpdate = QString(showUpdateOptionsDialog ? "true" : "false");
 	args << "-check" << "true" << "-ppid" << ppid << "-updateUI" << showUpdate;
 	QProcess::startDetached(bootstrapper, args);
-#else
+#elif defined(_WIN32)
     if ( !initDoneEventName.isEmpty() )
     {
 	    // Bootstrapper will wait for this event, to make sure that app was started
@@ -781,6 +781,13 @@ bool RobloxMainWindow::checkUpdater(bool showUpdateOptionsDialog, const QString&
 	    if ( robloxQtStudioStartedEvent.Open(EVENT_MODIFY_STATE, FALSE, qPrintable(initDoneEventName)) )
 		    robloxQtStudioStartedEvent.Set();
     }
+#else
+    // Linux (and any other non-Windows/non-Mac platform): there is no
+    // bootstrapper to check for updates or signal -- updates come
+    // from distro packages/AppImage (PHASES.md Phase 57), and the ATL
+    // event above does not exist here. Nothing to do, honestly.
+    (void)showUpdateOptionsDialog;
+    (void)initDoneEventName;
 #endif
 	return true;
 }
