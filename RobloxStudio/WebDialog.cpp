@@ -4,6 +4,23 @@
  */
 
 #include "stdafx.h"
+
+// Phase 70 step 5 (docs/linux-qt6-plan.md): WebDialog/UploadDialog/ImportAssetDialog (embedded web dialogs) is QtWebKit,
+// which has no Qt 6 home. Decision (Pato, 2027-01-01,
+// docs/linux-webview.md): Linux Studio has no embedded web view;
+// URLs open in the system browser through LinuxOpenUrl
+// (xdg-open), and flows that read a result back out of the page
+// DOM stay unavailable on Linux until scoped a native fallback.
+// Upload/import-asset read #DialogResult from the DOM, which a
+// system browser cannot hand back; unavailable on Linux until
+// scoped a native fallback, never faked as success.
+// On Linux this is therefore an empty translation unit --
+// deliberately no stub implementation pretending the embedded
+// view exists. Windows/macOS keep QtWebKit from the vendored
+// Qt 4.8.5, unchanged. stdafx.h stays outside the fence, as in
+// every Studio source; it already fences its Qt 6 differences.
+#if !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
+
 #include "WebDialog.h"
 
 // Qt Headers
@@ -135,6 +152,4 @@ void UploadDialog::closeEvent(QCloseEvent* evt)
 	evt->accept();
 }
 
-
-
-
+#endif // !defined(RBX_LINUX) && !defined(Q_OS_LINUX)
