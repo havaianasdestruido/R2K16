@@ -36,6 +36,9 @@
 #include "LuaSourceBuffer.h"
 #include "QtUtilities.h"
 #include "RobloxMainWindow.h"
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+#include "NativeToolBar.h"
+#endif
 #include "RobloxDocManager.h"
 #include "RobloxIDEDoc.h"
 #include "ScriptTextEditor.h"
@@ -50,7 +53,11 @@ FASTFLAG(StudioSeparateActionByActivationMethod)
 FASTFLAGVARIABLE(CloudEditRemoveScriptLockOnDocClose, false)
 
 int RobloxScriptDoc::sScriptCount = 1;
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+QString RobloxScriptDoc::slastActivatedNativePage;
+#else
 int RobloxScriptDoc::slastActivatedRibbonPage = -1;
+#endif
 
 
 RobloxScriptDoc::RobloxScriptDoc()
@@ -902,12 +909,42 @@ void RobloxScriptDoc::setMenuVisibility(bool visible)
 	}
 
 	RobloxMainWindow& mainWindow = UpdateUIManager::Instance().getMainWindow();
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	if (mainWindow.isRibbonStyle())
+	{
+		// Native context page: "scriptMenu" is a NativeToolBar
+		// TabPage (visible="false" in the XML), shown through
+		// setPageVisible + setCurrentPage and restored to the
+		// previously current page afterwards -- the named-page
+		// equivalent of the Qtitan index dance below. There is
+		// no RobloxRibbonMainWindow to cast to on this backend.
+		// Before the native layout is built (init()) there is
+		// nothing to show; the page starts hidden in the XML.
+		NativeToolBar* nativeToolBar = mainWindow.nativeToolBar();
+		if (!nativeToolBar)
+			return;
+		nativeToolBar->setPageVisible("scriptMenu", visible);
+		if (visible)
+		{
+			if (nativeToolBar->currentPage() != "scriptMenu")
+				slastActivatedNativePage = nativeToolBar->currentPage();
+			nativeToolBar->setCurrentPage("scriptMenu");
+		}
+		else if (!slastActivatedNativePage.isEmpty() &&
+			slastActivatedNativePage != "scriptMenu")
+		{
+			nativeToolBar->setCurrentPage(slastActivatedNativePage);
+		}
+		return;
+	}
+#endif
 	QWidget* scriptMenu = mainWindow.findChild<QWidget*>("scriptMenu");
 	if (scriptMenu)
 	{
 		if (mainWindow.isRibbonStyle())
 		{
 			scriptMenu->setVisible(visible);
+#if !defined(RBX_STUDIO_RIBBON_NATIVE)
 			RobloxRibbonMainWindow& ribbonMainWindow = static_cast<RobloxRibbonMainWindow&>(mainWindow);
 			if (visible)
 			{
@@ -923,6 +960,7 @@ void RobloxScriptDoc::setMenuVisibility(bool visible)
                 ribbonMainWindow.ribbonBar()->setCurrentPage(slastActivatedRibbonPage);
                 ribbonMainWindow.ribbonBar()->setAllowPopups(true);
 			}
+#endif // !RBX_STUDIO_RIBBON_NATIVE
 		}
 		else
 		{

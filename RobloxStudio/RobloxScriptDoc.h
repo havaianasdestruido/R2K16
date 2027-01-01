@@ -174,7 +174,14 @@ private:
     QString             m_keyName;
 
 	static int          sScriptCount;
+#if defined(RBX_STUDIO_RIBBON_NATIVE)
+	// Native pages are named, not indexed (NativeToolBar::
+	// setCurrentPage/currentPage), so the page to restore
+	// after the script context page is kept by name.
+	static QString      slastActivatedNativePage;
+#else
 	static int          slastActivatedRibbonPage;
+#endif
 
 	bool				m_undoAvailable;
 	bool				m_redoAvailable;
