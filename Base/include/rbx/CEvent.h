@@ -1,7 +1,7 @@
 #pragma once
 #include "boost/noncopyable.hpp"
 #include "RbxFormat.h"
-#include "rbx/RbxTime.h"
+#include "rbx/rbxTime.h" // Phase 21: on-disk name is rbxTime.h; the old case only worked on case-insensitive filesystems
 
 #include <boost/thread.hpp>
 
