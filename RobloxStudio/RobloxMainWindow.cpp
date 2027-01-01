@@ -205,7 +205,11 @@ RobloxMainWindow* RobloxMainWindow::get(QObject* context)
 }
 
 RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+: QMainWindow(NULL)
+#else
 : RobloxRibbonMainWindow(this)
+#endif
 , m_pSettingsDialog(NULL)
 , m_pMinutesPlayedTimer(NULL)
 , m_pInsertServiceDlg(NULL)
@@ -219,6 +223,10 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 , m_IsInitialized(false)
 , m_pPublishedProjectsWebDialog(NULL)
 , m_isRibbon(false)
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+, m_pNativeToolBar(NULL)
+, m_LastDirectory(".")
+#endif
 , m_fileOpenHandled(false)
 , m_BuildMode(BM_ADVANCED)
 , m_IgnoreCloudEditDisconnect(false)
@@ -321,7 +329,9 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 		Roblox::globalInit(urlArg, ticketArg, settingsFuture);
 		RBX::Stats::reportGameStatus("AppStarted");	// must be after gloablInit due to http initialization
 
+#ifndef RBX_STUDIO_RIBBON_NATIVE
         Qtitan::RibbonStyle::setStyleVersion(1);
+#endif
 		
 		// Disable FRM in studio by default
 		CRenderSettingsItem::singleton().setEnableFRM(false);
@@ -543,7 +553,11 @@ RobloxMainWindow::RobloxMainWindow(const QMap<QString, QString> argMap)
 		
 		if (isRibbonStyle())
 		{
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+			setupNativeToolBar();
+#else
 			setupRibbonBar();
+#endif
 		}
 		else
 		{
@@ -1026,6 +1040,251 @@ void RobloxMainWindow::setupViewMenu()
 	if (!RBX::MouseCommand::isAdvArrowToolEnabled()) // Remove this, this flag is true
 		menuToolBars->addAction(oldToolsToolBar->toggleViewAction());
 }
+
+#ifdef RBX_STUDIO_RIBBON_NATIVE
+void RobloxMainWindow::setupNativeToolBar()
+{
+	// Native equivalent of RobloxRibbonMainWindow::setupRibbonBar
+	// plus its initialize(): same layout file, same point in the
+	// constructor, same failure mode (throw, never a silently
+	// half-built toolbar), with every Studio service the ribbon
+	// window reached directly bound through NativeToolBarHost.
+	if (m_pNativeToolBar)
+		throw RBX::runtime_error("Native toolbar already initialized.");
+
+	// initialize() parity: the ribbon layout replaces the
+	// classic .ui toolbars, commandToolBar excepted (it stays
+	// in both layouts). Deleting them here is what the ribbon
+	// did; the Ui pointers dangle afterwards in both backends
+	// and ribbon-layout code paths must not touch them.
+	QList<QToolBar*> toolbars = findChildren<QToolBar*>();
+	for (int ii = 0; ii < toolbars.count(); ++ii)
+	{
+		if (toolbars.at(ii) != commandToolBar)
+		{
+			removeToolBar(toolbars.at(ii));
+			delete toolbars.at(ii);
+		}
+	}
+
+	// Add all previously created actions to the window so
+	// accelerators keep working even for actions no page shows.
+	QList<QAction*> childActions = findChildren<QAction*>();
+	for (int i = 0; i < childActions.length(); i++)
+		addAction(childActions.at(i));
+
+	// We do not want the main window to steal focus (ribbon
+	// initialize() parity). No ribbon font or Office theme:
+	// the platform Qt style and application font are the
+	// native look, as docs/linux-native-toolbar.md records.
+	setFocusPolicy(Qt::NoFocus);
+
+	NativeToolBarHost host;
+
+	host.findAction = [this](const QString& objectName) -> QAction*
+	{
+		return findChild<QAction*>(objectName);
+	};
+
+	// Named dispatch: group/menu/checkbox/combobox/gallery and
+	// iscommonslot names all land in commonSlotHelper, which is
+	// the document handleAction plus dock-action and play-doc
+	// fallbacks and the toolbar refresh the ribbon handlers
+	// did piecemeal. Counters are not sent here: they come
+	// from setupActionCounters()/commonSlot exactly as on the
+	// ribbon path, so a name is not counted twice.
+	host.handleNamedAction = [this](const QString& objectName, bool checked)
+	{
+		commonSlotHelper(objectName, checked);
+	};
+
+	host.setNameValue = [](const QString& storeId, const QString& key, const QVariant& value)
+	{
+		NameValueStoreManager::singleton().setValue(storeId, key, value);
+	};
+	host.clearNameValue = [](const QString& storeId)
+	{
+		NameValueStoreManager::singleton().clear(storeId);
+	};
+
+	// fflag="..." gating. An unknown flag name skips the
+	// element: the ribbon asserted and then read an
+	// uninitialized keep flag, and showing a gated tool by
+	// default is the wrong failure mode.
+	host.fflagEnabled = [](const QString& flagName) -> bool
+	{
+		try
+		{
+			return RBX::GlobalAdvancedSettings::singleton()->getFFlag(flagName.toStdString());
+		}
+		catch (const std::runtime_error&)
+		{
+			RBXASSERT(false);
+			return false;
+		}
+	};
+
+	// menuAboutToShow is deliberately left unset:
+	// UpdateUIManager::onMenuShow() reads sender() to find the
+	// menu, so calling it from a hook lambda would return
+	// early. The menus are connected to it directly after the
+	// build below, which is the connection the ribbon made.
+
+	// populateMenu is deliberately left unset for now:
+	// StudioDeviceEmulator::addEmulationChildren takes a
+	// RobloxRibbonMainWindow*, which this window is not on the
+	// native backend, and that file is outside this change.
+	// NativeToolBar names the missing emulateDeviceAction
+	// entries in warnings() instead of inventing devices; the
+	// fix is retargeting that one signature to QMainWindow*
+	// (it only calls addAction), recorded for integration.
+
+	host.createPluginAction = [](const QString& text, QObject* parent) -> QAction*
+	{
+		return new PluginAction(text, parent);
+	};
+
+	host.loadSetting = [](const QString& key, const QString& defaultValue) -> QString
+	{
+		return RobloxSettings().value(key, defaultValue).toString();
+	};
+	host.saveSetting = [](const QString& key, const QString& value)
+	{
+		RobloxSettings().setValue(key, value);
+	};
+
+	host.openRecentFile = [this](const QString& fileName)
+	{
+		openRecentFile(fileName);
+	};
+
+	// ColorPickerFrame parity with handleColorPickMenu: run
+	// the real picker seeded with the button's selected index,
+	// positioned under the button that asked. Storing the
+	// chosen color and dispatching the name is NativeToolBar's
+	// side of the hook, as documented there.
+	host.pickColor = [this](const QString& objectName, int* selectedColor, int* selectedIndex) -> bool
+	{
+		ColorPickerFrame* pPickerFrame = new ColorPickerFrame(this);
+		if (selectedIndex && *selectedIndex >= 0)
+			pPickerFrame->setSelectedIndex(*selectedIndex);
+
+		if (QToolButton* pButton = findChild<QToolButton*>(objectName))
+			pPickerFrame->move(pButton->mapToGlobal(pButton->rect().bottomLeft()));
+		pPickerFrame->show();
+
+		QEventLoop* eventLoop = new QEventLoop(pPickerFrame);
+		pPickerFrame->setEventLoop(eventLoop);
+		eventLoop->exec();
+
+		const int color = pPickerFrame->getSelectedItem();
+		if (color != -1)
+		{
+			if (selectedColor)
+				*selectedColor = color;
+			if (selectedIndex)
+				*selectedIndex = pPickerFrame->getSelectedIndex();
+		}
+
+		delete eventLoop;
+		delete pPickerFrame;
+		return color != -1;
+	};
+
+	// Quick-access visibility from the saved configuration,
+	// read directly from the same QSettings array
+	// RobloxQuickAccessConfig::loadQuickAccessConfig reads:
+	// instantiating that singleton here would dereference
+	// ribbonBar(), which does not exist on this backend. With
+	// a saved array, only its visible entries show (the ribbon
+	// ignored the XML defaults then); without one, the legacy
+	// per-action key and then the XML attribute decide, as
+	// parseAndCreateQuickAccessBar did. Saved entries the XML
+	// does not list cannot be added by this hook and stay a
+	// recorded integration gap.
+	host.quickAccessVisible = [this](const QString& objectName, bool xmlVisible) -> bool
+	{
+		QSettings settings;
+		const int size = settings.beginReadArray("Roblox Quick Access Config");
+		if (size >= 1)
+		{
+			bool visible = false;
+			for (int i = 0; i < size; ++i)
+			{
+				settings.setArrayIndex(i);
+				if (settings.value("name").toString() == objectName)
+				{
+					visible = settings.value("visible", true).toBool();
+					break;
+				}
+			}
+			settings.endArray();
+			return visible;
+		}
+		settings.endArray();
+
+		if (QAction* pAction = findChild<QAction*>(objectName))
+		{
+			const QString key("QuickAccess_" + pAction->text());
+			if (settings.contains(key))
+				return settings.value(key).toBool();
+		}
+		return xmlVisible;
+	};
+
+	host.separateActionByActivationMethod =
+		FFlag::StudioSeparateActionByActivationMethod;
+
+	m_pNativeToolBar = new NativeToolBar(this, host, this);
+
+	QString xmlFilePath(RobloxSettings::getResourcesFolder());
+	xmlFilePath.append("/");
+	xmlFilePath.append("RobloxStudioRibbon.xml");
+
+	QString error;
+	if (!m_pNativeToolBar->buildFromXmlFile(xmlFilePath, &error))
+	{
+		// Same contract as setupRibbonBar throwing on an
+		// unreadable or unparseable layout file, with the
+		// parser's line/column kept in the message. Note the
+		// shipped RobloxStudioRibbon.xml still has the
+		// duplicated tooltip attribute on addWatchAction
+		// (line 406) that QDomDocument rejects; that one-line
+		// XML fix is outside this file and blocks the native
+		// layout until it lands.
+		throw RBX::runtime_error("Failed to build native toolbar from %s: %s",
+			qPrintable(xmlFilePath), qPrintable(error));
+	}
+
+	// UpdateUIManager::onMenuShow parity: the ribbon connected
+	// every menu it created to that slot, which identifies the
+	// menu through sender(). NativeToolBar menus are children
+	// of this window, so connect them all here; menus created
+	// after the build (plugins) are not covered, as they were
+	// not covered by the ribbon's per-menu connections either.
+	QList<QMenu*> menus = findChildren<QMenu*>();
+	for (int i = 0; i < menus.length(); i++)
+		connect(menus.at(i), SIGNAL(aboutToShow()), &UpdateUIManager::Instance(), SLOT(onMenuShow()));
+
+	// customizeQuickAccessAction is appended to the quick
+	// access toolbar by NativeToolBar but intentionally not
+	// connected yet: QuickAccessConfigDialog drives
+	// RobloxQuickAccessConfig, whose constructor dereferences
+	// ribbonBar(). Connecting it before that config is
+	// retargeted at the native quick-access toolbar would
+	// crash on click; leaving it unconnected is the honest
+	// state, recorded for integration.
+
+	m_pNativeToolBar->setRecentFiles(getRecentFiles());
+
+	// Everything the layout could not map cleanly, by name,
+	// instead of silently dropping it.
+	const QStringList warnings = m_pNativeToolBar->warnings();
+	for (int i = 0; i < warnings.length(); i++)
+		RBX::Log::current()->writeEntry(RBX::Log::Information,
+			RBX::format("NativeToolBar: %s", qPrintable(warnings.at(i))).c_str());
+}
+#endif // RBX_STUDIO_RIBBON_NATIVE
 
 void RobloxMainWindow::toggleFullScreen(bool state)
 {
