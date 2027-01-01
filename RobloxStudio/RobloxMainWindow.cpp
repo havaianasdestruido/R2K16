@@ -1202,15 +1202,20 @@ void RobloxMainWindow::setupNativeToolBar()
 
 	// Quick-access visibility from the saved configuration,
 	// read directly from the same QSettings array
-	// RobloxQuickAccessConfig::loadQuickAccessConfig reads:
-	// instantiating that singleton here would dereference
-	// ribbonBar(), which does not exist on this backend. With
-	// a saved array, only its visible entries show (the ribbon
-	// ignored the XML defaults then); without one, the legacy
-	// per-action key and then the XML attribute decide, as
-	// parseAndCreateQuickAccessBar did. Saved entries the XML
-	// does not list cannot be added by this hook and stay a
-	// recorded integration gap.
+	// RobloxQuickAccessConfig::loadQuickAccessConfig reads.
+	// The singleton cannot decide this during the build: its
+	// bar does not exist until NativeToolBar creates it, and
+	// seeding it from a half-built bar would freeze a partial
+	// default set. With a saved array, only its visible
+	// entries show (the ribbon ignored the XML defaults
+	// then); without one, the legacy per-action key and then
+	// the XML attribute decide, as parseAndCreateQuickAccessBar
+	// did. This hook only filters the XML entries; saved
+	// entries the XML does not list are reconciled onto the
+	// bar by loadQuickAccessConfig() right after the build
+	// below, which is also what makes the collection (and
+	// therefore the save in saveApplicationStates) complete
+	// instead of XML-only.
 	host.quickAccessVisible = [this](const QString& objectName, bool xmlVisible) -> bool
 	{
 		QSettings settings;
@@ -1264,6 +1269,22 @@ void RobloxMainWindow::setupNativeToolBar()
 		throw RBX::runtime_error("Failed to build native toolbar from %s: %s",
 			qPrintable(xmlFilePath), qPrintable(error));
 	}
+
+	// Saved quick-access configuration onto the built bar.
+	// setupRibbonBar loaded it before parsing the XML defaults
+	// (loadQuickAccessConfig, then storeDefaults); here the
+	// XML bar already exists, so first sight of it seeds the
+	// default/current collections from the XML entries and
+	// loadQuickAccessConfig() then replaces bar and current
+	// collection wholesale with the saved set -- entries the
+	// XML does not list included, nothing duplicated, the
+	// customize action kept last. Without this call the
+	// collection stayed XML-only and the save in
+	// saveApplicationStates() would have overwritten a saved
+	// configuration that named non-XML actions. No saved
+	// array: load returns false and the XML seed stands,
+	// which is the ribbon's no-config behaviour.
+	RobloxQuickAccessConfig::singleton().loadQuickAccessConfig();
 
 	// UpdateUIManager::onMenuShow parity: the ribbon connected
 	// every menu it created to that slot, which identifies the
