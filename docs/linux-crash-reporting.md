@@ -158,16 +158,21 @@ Phase 58: "Phase 17 reporting wired with user consent prompt and
 local-only default. Gate: forced crash produces a report the user
 can inspect before sending."
 
-There is no Linux client entry point to wire into yet, and this
-phase does not invent one: the Phase 50 `LinuxClient` shell does not
-exist in the tree, `WindowsClient/main.cpp` is a Win32 `_tWinMain`
-that no Linux configure compiles, and `RCCService/RCCService.cpp` is
-a Windows service (its Linux daemon is Phase 67, and it is not the
-client). A guarded call in either file would be dead code
-pretending to be wiring, and clients are deprioritised without
-breaking any of them, so both files are untouched.
+The entry point is the Phase 50 `LinuxClient` shell
+(`LinuxClient/main.cpp`, `docs/linux-client.md`): it parses
+arguments side-effect free, resolves consent through the shell's
+first-run terminal prompt (`LinuxClient/CrashConsentPrompt.cpp`),
+installs the reporter when consented, and only then does startup
+work. `WindowsClient/main.cpp` is a Win32 `_tWinMain` that no Linux
+configure compiles, and `RCCService/RCCService.cpp` is a Windows
+service (its Linux daemon is Phase 67, and it is not the client);
+both files remain untouched, and clients stay deprioritised
+without breaking any of them. The shell is incomplete by
+declaration (no window, DataModel or place loading yet, exit 3),
+but the consent prompt and reporter install in it are real, not
+placeholders.
 
-What landed instead is the real, compiled half of the wiring:
+What is wired:
 
 - `ClientShared/Linux/ClientCrashReporterLinux.h` + `.cpp` — the
   client entry-point helper. `installClientCrashReporter()` honours
@@ -177,8 +182,13 @@ What landed instead is the real, compiled half of the wiring:
   client's `com.roblox.RobloxPlayer` identity the way
   `RobloxStudio` matches Studio's).
   `uninstallClientCrashReporter()` is its before-exit counterpart,
-  and `clientCrashReportPath()` gives the shell the path to show
-  the user. Install is non-fatal by contract: the return status
+  `clientCrashReportPath()` gives the shell the path to show the
+  user, and `crashReportingConsentNeedsPrompt()` is the single
+  decision the prompt keys off: true only with no valid
+  `RBX_CRASH_REPORTING` override, no persisted choice and a
+  readable settings store, so a recorded choice is never re-asked
+  and a malformed record fails closed without a prompt papering
+  over it. Install is non-fatal by contract: the return status
   (`Installed` / `AlreadyInstalled` / `Disabled` / `Failed` with
   `errno`) is for logging, never a startup gate — an unwritable
   state directory or an opt-out must not stop the offline client
@@ -187,13 +197,22 @@ What landed instead is the real, compiled half of the wiring:
   `ClientShared` OBJECT library on `RBX_LINUX` only, next to
   `SDLGameController.cpp`, so it rides the existing
   `$<TARGET_OBJECTS:ClientShared>` append into the `roblox` shared
-  library (root comment updated to match). Its Base dependencies
-  (`CrashReporterLinux`, `SettingsLinux`, `XdgPathsLinux`) already
-  reach that link through Base; no new link input, and other
-  platforms gain no target, source or define. The helper's entry
-  points carry `__attribute__((visibility("default")))` for the
-  same `-fvisibility=hidden` reason as the reporter's own: the
-  future client executable reaches them through `libroblox.so`.
+  library. Its Base dependencies (`CrashReporterLinux`,
+  `SettingsLinux`, `XdgPathsLinux`) already reach that link through
+  Base; no new link input, and other platforms gain no target,
+  source or define. The helper's entry points carry
+  `__attribute__((visibility("default")))` for the same
+  `-fvisibility=hidden` reason as the reporter's own: the client
+  executable reaches them through `libroblox.so`.
+- The shell prompt (terminal, because the shell has no window
+  yet) names the report path, says nothing is sent, and offers
+  `off`; Enter records local-only through
+  `setCrashReportingConsent()`, as does
+  `--crash-reporting=local-only|off`. An unanswered prompt,
+  `--no-prompt` and non-interactive runs persist nothing. If
+  recording an explicit `off` fails, the shell does not install
+  the reporter that run. A GUI prompt belongs with the Phase 50
+  window step.
 
 Consent model — local-only default, and nothing is ever sent:
 
@@ -208,10 +227,9 @@ Consent model — local-only default, and nothing is ever sent:
   via the Phase 23 settings store at
   `<xdg config>/RobloxPlayer/crash-reporting.settings`
   (`crashReportingConsent=local-only|off`), written through
-  `setCrashReportingConsent()` — the call the Phase 50 shell's
-  consent prompt makes. The prompt UI itself belongs to that shell
-  and is not faked here; until it exists, the default applies and
-  the settings file is hand-editable plain text.
+  `setCrashReportingConsent()` by the shell's first-run terminal
+  prompt or `--crash-reporting=local-only|off`. The settings file
+  remains hand-editable plain text.
 - `RBX_CRASH_REPORTING=off|local-only` overrides the persisted
   choice for one run (support escape hatch); an unrecognised value
   is ignored. A settings file that exists but is unreadable,
@@ -219,31 +237,6 @@ Consent model — local-only default, and nothing is ever sent:
   a broken consent record must not silently re-enable reporting
   the user may have turned off. A missing file is the local-only
   default.
-
-The exact future wiring, for whoever lands the Phase 50 shell —
-first thing in its `main()`, before SDL/window/DataModel startup,
-and last thing before exit (the shell target links `roblox`, like
-`RobloxStudio` does, and adds `ClientShared/Linux` to its include
-path or includes the header by relative path):
-
-```cpp
-#ifdef RBX_LINUX
-#include "ClientCrashReporterLinux.h"
-#endif
-// ...
-int main(int argc, char* argv[])
-{
-#ifdef RBX_LINUX
-    // Non-fatal: log the status if wanted, never gate startup on it.
-    RBX::Client::Linux::installClientCrashReporter();
-#endif
-    // ... shell startup, main loop ...
-#ifdef RBX_LINUX
-    RBX::Client::Linux::uninstallClientCrashReporter();
-#endif
-    return exitCode;
-}
-```
 
 Gate status: proven in a sandbox harness compiling the real helper
 plus the real `CrashReporterLinux.cpp` / `XdgPaths.cpp` /
@@ -267,18 +260,29 @@ file at all. A mini-CMake configure of the real
 harness only) put `ClientCrashReporterLinux.cpp.o` in the
 `ClientShared` OBJECT library.
 
+Shell update (Phase 50 first step): the same sandbox chain with
+the updated helper (six exported symbols, including
+`crashReportingConsentNeedsPrompt`) linked the real shell sources;
+behavioural checks 20/20 (help/capabilities side-effect free,
+usage errors exit 2, not-implemented exit 3, recorded/env/
+`--no-prompt`/malformed consent branches), a pty first-run prompt
+(off recorded with no log, no re-prompt on the second run, Enter
+records local-only), and a forced `SIGSEGV` after the prompted
+decision (readable local report with local-only, no report file
+with off; exit 139 both ways). Full detail in
+`docs/linux-client.md`.
+
 Build pending: no full-repo configure/build has run (the
 `linux.yml` CI workflow is not in place yet), so the helper riding
-the `ClientShared` OBJECT library into `libroblox.so` is proven by
-diff, mini-CMake and the sandbox shared-library link above, not by
-a repo build. The end-to-end client gate additionally waits on the
-Phase 50 shell existing to make the two calls.
+the `ClientShared` OBJECT library into `libroblox.so` and the
+shell linking it from a root configure are proven by diff,
+mini-CMake and the sandbox links above, not a repo build.
 
 ## Not done here (named follow-ups)
 
-- The Phase 50 LinuxClient shell itself, its consent prompt UI,
-  and the two guarded calls in its `main()` (exact snippet above).
-  Until then no client process installs the reporter; Studio does.
+- The Phase 50 window/DataModel steps and a GUI consent prompt
+  with them; the shell's terminal prompt is the real prompt until
+  a window exists.
 - RCCService crash reporting belongs with its Phase 67 Linux
   daemon, using the same `installForApp` seam under its own app
   name; the Windows service entry point is untouched.
