@@ -25,8 +25,8 @@
 #include "lauxlib.h"
 
 // BEGIN ROBLOX CHANGES
-#include "Util/ProtectedString.h"
-#include "Util/MD5Hasher.h"
+#include "util/ProtectedString.h"
+#include "util/MD5Hasher.h"
 #include "V8DataModel/DataModel.h"
 #include "V8DataModel/HackDefines.h"
 // END ROBLOX CHANGES
