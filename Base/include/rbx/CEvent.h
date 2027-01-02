@@ -12,6 +12,16 @@ namespace RBX
 #define RBX_CEVENT_BOOST
 #endif
 
+#ifdef __linux__
+// Phase 21 (wave 16): on Linux the timed wait runs on a
+// CLOCK_MONOTONIC pthread condition variable instead of
+// boost::get_system_time() (wall clock), so an NTP step or a
+// manual clock change cannot shorten or stretch a Wait().
+// Other non-Windows platforms keep the boost path unchanged.
+#define RBX_CEVENT_PTHREAD_MONOTONIC
+#include <pthread.h>
+#endif
+
 	// TODO: This class is modeled heavily off of ATL::CEvent and should be
 	//       cleaned up. Probably it should be split into 2 classes:
 	//       Manual and Automatic
@@ -21,8 +31,13 @@ namespace RBX
 #ifdef RBX_CEVENT_BOOST
 		const bool manualReset;
 		volatile bool isSet;
+#ifdef RBX_CEVENT_PTHREAD_MONOTONIC
+		pthread_cond_t cond;
+		pthread_mutex_t mut;
+#else
 		boost::condition_variable cond;
 		boost::mutex mut;
+#endif
 #else
 #ifdef _WIN32		
 	private:

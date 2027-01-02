@@ -21,6 +21,97 @@ bool RBX::CEvent::Wait(int milliseconds)
 
 #ifdef RBX_CEVENT_BOOST
 
+#ifdef RBX_CEVENT_PTHREAD_MONOTONIC
+
+#include <errno.h>
+#include <time.h>
+
+// Phase 21 (wave 16): CLOCK_MONOTONIC deadline. The boost path
+// below waits against boost::get_system_time() (wall clock), so a
+// clock step could return a timeout early or hold a waiter far
+// past its milliseconds. pthread_condattr_setclock binds the
+// condition variable itself to the monotonic clock, and the
+// deadline is computed from that same clock. Predicate loop and
+// auto/manual-reset semantics match the boost path exactly,
+// including spurious wakeups and a non-positive timeout polling
+// isSet once. CLOCK_MONOTONIC is mandatory on Linux/glibc; the
+// setclock result is asserted because silently falling back to
+// the default (realtime) clock while computing a monotonic
+// deadline would be worse than failing loudly in debug builds.
+RBX::CEvent::~CEvent() throw()
+{
+	pthread_cond_destroy(&cond);
+	pthread_mutex_destroy(&mut);
+}
+
+RBX::CEvent::CEvent(bool bManualReset ):manualReset(bManualReset),isSet(false)
+{
+	pthread_mutex_init(&mut, NULL);
+	pthread_condattr_t attr;
+	if (pthread_condattr_init(&attr) == 0)
+	{
+		const int setclockResult = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+		RBXASSERT(setclockResult == 0);
+		(void)setclockResult; // RBXASSERT is a no-op in release; the call above must not be
+		pthread_cond_init(&cond, &attr);
+		pthread_condattr_destroy(&attr);
+	}
+	else
+	{
+		pthread_cond_init(&cond, NULL);
+	}
+}
+
+void RBX::CEvent::Set() throw()
+{
+	pthread_mutex_lock(&mut);
+	isSet = true;
+	if (manualReset)
+		pthread_cond_broadcast(&cond);
+	else
+		pthread_cond_signal(&cond);
+	pthread_mutex_unlock(&mut);
+}
+
+int RBX::CEvent::WaitForSingleObject(CEvent& event, int milliseconds)
+{
+	pthread_mutex_lock(&event.mut);
+	if (milliseconds == cINFINITE)
+	{
+		while (!event.isSet)
+			pthread_cond_wait(&event.cond, &event.mut);
+	}
+	else
+	{
+		struct timespec deadline;
+		clock_gettime(CLOCK_MONOTONIC, &deadline);
+		deadline.tv_sec += milliseconds / 1000;
+		deadline.tv_nsec += (long)(milliseconds % 1000) * 1000000L;
+		if (deadline.tv_nsec >= 1000000000L)
+		{
+			deadline.tv_sec += 1;
+			deadline.tv_nsec -= 1000000000L;
+		}
+		else if (deadline.tv_nsec < 0)
+		{
+			deadline.tv_sec -= 1;
+			deadline.tv_nsec += 1000000000L;
+		}
+		while (!event.isSet)
+		{
+			if (pthread_cond_timedwait(&event.cond, &event.mut, &deadline) == ETIMEDOUT)
+				break;
+		}
+	}
+	bool result = event.isSet;
+	if (result && !event.manualReset)
+		event.isSet = false;
+	pthread_mutex_unlock(&event.mut);
+	return result ? cWAIT_OBJECT_0 : cWAIT_TIMEOUT;
+}
+
+#else // RBX_CEVENT_PTHREAD_MONOTONIC
+
 RBX::CEvent::~CEvent() throw()
 {
 }
@@ -75,6 +166,7 @@ int RBX::CEvent::WaitForSingleObject(CEvent& event, int milliseconds)
 
 }
 
+#endif // RBX_CEVENT_PTHREAD_MONOTONIC
 
 #else
 
