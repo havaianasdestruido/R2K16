@@ -487,3 +487,34 @@ if(RBX_BUILD_STUDIO)
   endif()
   add_subdirectory(RobloxStudio)
 endif()
+
+# RobloxPlayer Linux client shell (Phase 50, Linux only, opt-in;
+# docs/linux-client.md). Declared here, in the root scope, mirroring
+# RBX_BUILD_STUDIO above: LinuxClient/CMakeLists.txt re-declares the
+# same option for its standalone configure, which is a no-op once
+# the cache entry exists. OFF (the default) adds no target, define
+# or link input anywhere, so existing Windows/macOS/Android/Linux
+# configures are unchanged. ON is a desktop-Linux request: it enters
+# LinuxClient/ after the roblox target above exists (the shell
+# links it for the exported Phase 58 crash helper), and anywhere
+# else it is a configure error naming the supported path instead of
+# a silent no-op that looks like the client was enabled. The shell
+# is incomplete by declaration -- argument parsing, the crash
+# consent prompt and local reporter installation only, no window,
+# DataModel or place loading yet -- and exits 3 saying so; the
+# Phase 50 gate (empty baseplate opens and renders) is not met.
+option(RBX_BUILD_LINUX_CLIENT
+  "Build the RobloxPlayer Linux client shell (Phase 50, incomplete; see docs/linux-client.md)"
+  OFF)
+if(RBX_BUILD_LINUX_CLIENT)
+  if(NOT RBX_LINUX)
+    message(FATAL_ERROR
+      "RBX_BUILD_LINUX_CLIENT=ON is only supported on desktop Linux "
+      "(CMAKE_SYSTEM_NAME=Linux, RBX_LINUX). Windows keeps building "
+      "the client from WindowsClient and its IDE projects, macOS "
+      "from its Xcode project, and Android has no desktop client "
+      "target. Configure with -DRBX_BUILD_LINUX_CLIENT=OFF on this "
+      "platform (see docs/linux-client.md).")
+  endif()
+  add_subdirectory(LinuxClient)
+endif()
