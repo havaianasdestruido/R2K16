@@ -2,12 +2,23 @@
 #
 # What the target is today: the honest outer layer only --
 # argument parsing, the first-run crash-reporting consent prompt
-# (Phase 58) and local crash-reporter installation, then a loud
-# not-implemented exit (docs/linux-client.md). No SDL window, main
-# loop, DataModel or place loading yet; the Phase 50 gate (empty
+# (Phase 58), local crash-reporter installation, then a loud
+# not-implemented exit -- plus, behind a second opt-in, a minimal
+# SDL2 diagnostic window (docs/linux-client.md). No DataModel,
+# place loading or engine rendering yet; the Phase 50 gate (empty
 # baseplate opens and renders) is not met and this file does not
-# pretend otherwise. SDL2 is therefore deliberately not linked yet:
-# it joins with the window step that actually calls it.
+# pretend otherwise.
+#
+# The window opt-in: RBX_LINUX_CLIENT_SDL_WINDOW is OFF by
+# default, so a plain RBX_BUILD_LINUX_CLIENT=ON build gains no
+# SDL2 dependency and --window exits 3 saying the window is not
+# compiled in (SdlWindow.cpp stub). ON requires SDL2 development
+# files -- find_package(SDL2 REQUIRED), a loud configure error
+# when they are missing rather than a silently windowless build
+# -- defines RBX_LINUX_CLIENT_HAVE_SDL2 for this target only
+# (ShellOptions.cpp's capability text and SdlWindow.cpp key off
+# it) and links SDL2 to this target only. Nothing else in the
+# tree sees the define or the dependency.
 #
 # Guards mirror RobloxStudio/CMakeLists.txt:
 #   - Non-Linux: returns immediately. Windows/macOS keep
@@ -19,7 +30,9 @@
 #     behind Studio, so it must not tax every configure.
 #   - Linux with RBX_BUILD_LINUX_CLIENT=ON: builds the RobloxPlayer
 #     executable from main.cpp + ShellOptions.cpp +
-#     CrashConsentPrompt.cpp, linking the roblox shared library for
+#     CrashConsentPrompt.cpp + SdlWindow.cpp (stub unless
+#     RBX_LINUX_CLIENT_SDL_WINDOW=ON, above), linking the roblox
+#     shared library for
 #     the exported Phase 58 helper (ClientShared/Linux/
 #     ClientCrashReporterLinux.h, default visibility for exactly
 #     this link). The helper's Base dependencies already ride that
@@ -57,12 +70,20 @@ if(NOT RBX_BUILD_LINUX_CLIENT)
   return()
 endif()
 
+# Declared only after the client opt-in above, so a default
+# configure (client OFF) does not even gain this cache entry.
+option(RBX_LINUX_CLIENT_SDL_WINDOW
+  "Compile the minimal SDL2 diagnostic window into RobloxPlayer (Phase 50: --window opens/pumps/closes, still no DataModel, place loading or rendering; requires SDL2 development files; see docs/linux-client.md)"
+  OFF)
+
 add_executable(LinuxClient
   main.cpp
   ShellOptions.cpp
   ShellOptions.h
   CrashConsentPrompt.cpp
-  CrashConsentPrompt.h)
+  CrashConsentPrompt.h
+  SdlWindow.cpp
+  SdlWindow.h)
 
 # Binary name matches the RobloxPlayer app identity the crash
 # helper already uses for its XDG directories.
@@ -78,6 +99,23 @@ target_include_directories(LinuxClient PRIVATE
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(LinuxClient PRIVATE -Wall -Wextra)
+endif()
+
+if(RBX_LINUX_CLIENT_SDL_WINDOW)
+  find_package(SDL2 REQUIRED)
+  target_compile_definitions(LinuxClient PRIVATE
+    RBX_LINUX_CLIENT_HAVE_SDL2=1)
+  if(TARGET SDL2::SDL2)
+    target_link_libraries(LinuxClient PRIVATE SDL2::SDL2)
+  else()
+    # Older FindSDL2 module shape (no imported target).
+    target_include_directories(LinuxClient PRIVATE
+      ${SDL2_INCLUDE_DIRS})
+    target_link_libraries(LinuxClient PRIVATE ${SDL2_LIBRARIES})
+  endif()
+  message(STATUS
+    "LinuxClient: SDL2 diagnostic window compiled in "
+    "(--window; no DataModel/rendering yet)")
 endif()
 
 if(TARGET roblox)
