@@ -30,7 +30,9 @@
 //
 // Scope is deliberately narrow. Only the fatal synchronous signals
 // are handled (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT). SIGPIPE,
-// SIGTERM and graceful-shutdown policy are Phase 26. The Studio
+// SIGTERM and graceful-shutdown policy are Phase 26
+// (rbx/Linux/SignalPolicyLinux.h, docs/linux-signals.md), installed
+// by the same entry point. The Studio
 // entry point (RobloxStudio/main.cpp) installs this first thing in
 // main() on RBX_LINUX; wiring the client shell is Phase 58 work.
 

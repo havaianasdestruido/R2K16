@@ -70,8 +70,8 @@ install API.
 ## Handler contract
 
 - Signals: `SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, `SIGABRT` only.
-  `SIGPIPE`/`SIGTERM`/graceful shutdown are Phase 26 and are not
-  touched.
+  `SIGPIPE`/`SIGTERM`/graceful shutdown are Phase 26
+  (`docs/linux-signals.md`), handled there, not here.
 - Async-signal-safe: the log fd is opened at install time; the
   handler only calls `write()`, `backtrace()`,
   `backtrace_symbols_fd()` and `fdatasync()`, formats the header by
