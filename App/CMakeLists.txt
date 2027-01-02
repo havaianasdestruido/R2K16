@@ -66,6 +66,12 @@ elseif(RBX_LINUX)
   # Phase 23: getUserDirectory/getLogsDirectory on XDG (the Win32,
   # Darwin and Android implementations above are the other branches).
   list(APPEND SOURCES util/Linux/FileSystem.cpp)
+  # Phase 27: utf8_encode/utf8_decode for desktop Linux (identity:
+  # SysPathString is std::string off Windows, as on Darwin/Android).
+  # Without this the common App sources calling utf8_decode
+  # (MD5Hasher, ProfanityFilter, Sound, SafeChat, CoreScript) do not
+  # link on Linux.
+  list(APPEND SOURCES util/Linux/StringConv.cpp)
 endif(ANDROID)
 
 list(APPEND HEADERS include/lua/lua.hpp)
