@@ -519,6 +519,15 @@ if(RBX_STUDIO_RIBBON STREQUAL "qtitan")
     ${CMAKE_CURRENT_SOURCE_DIR}/../QTitanRibbon/include)
 endif()
 
+# Phase 25 RPATH policy (Linux-only file): an installed Studio
+# finds libroblox.so next to itself ($ORIGIN), never through an
+# absolute build-tree path. Install RPATH only; the build-tree
+# RPATH is untouched, so running from the build directory is
+# unchanged. Same policy on the roblox target in the root file.
+set_target_properties(RobloxStudio PROPERTIES
+  INSTALL_RPATH "$ORIGIN"
+  INSTALL_RPATH_USE_LINK_PATH FALSE)
+
 if(TARGET roblox)
   target_link_libraries(RobloxStudio PRIVATE roblox ${RBX_STUDIO_QT_LIBRARIES})
 else()

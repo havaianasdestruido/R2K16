@@ -424,6 +424,18 @@ if(RBX_LINUX)
 endif()
 add_library(roblox SHARED ${RBX_OBJECT_LIBRARIES})
 set_target_properties(roblox PROPERTIES LINKER_LANGUAGE CXX)
+if(RBX_LINUX)
+  # Phase 25 RPATH policy: an installed libroblox.so finds its
+  # sibling libraries next to itself ($ORIGIN), never through an
+  # absolute build-tree path baked into the artifact. Install RPATH
+  # only -- the build-tree RPATH CMake generates is untouched, so
+  # running from the build directory keeps working exactly as
+  # before; the install layout itself is Phase 80. The Studio
+  # executable carries the same policy (RobloxStudio/CMakeLists.txt).
+  set_target_properties(roblox PROPERTIES
+    INSTALL_RPATH "$ORIGIN"
+    INSTALL_RPATH_USE_LINK_PATH FALSE)
+endif()
 
 # Setup linker flag.
 if(UNIX)
