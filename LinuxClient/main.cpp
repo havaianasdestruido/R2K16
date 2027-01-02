@@ -2,9 +2,11 @@
 //
 // What this is: the honest outer layer of the Linux client --
 // argument parsing (ShellOptions), the first-run crash-reporting
-// consent prompt (CrashConsentPrompt, Phase 58), installation of
-// the local-only Phase 17 crash reporter through the ClientShared
-// helper, and then either a loud stop or, only when the user
+// consent prompt (CrashConsentPrompt, Phase 58), the Phase 26
+// signal policy (SignalShutdown: SIGPIPE ignored, SIGINT/SIGTERM
+// graceful via signalfd), installation of the local-only Phase 17
+// crash reporter through the ClientShared helper, and then either
+// a loud stop or, only when the user
 // passes --window and the build opted into
 // RBX_LINUX_CLIENT_SDL_WINDOW, the minimal SDL2 diagnostic
 // window (SdlWindow.h: opens, pumps events, closes cleanly).
@@ -23,15 +25,25 @@
 // so this shell must stay truthful rather than impressive.
 //
 // Ordering: parsing and the place-file existence check run before
-// the consent prompt and reporter install, so --help, --version,
-// --capabilities and usage errors are side-effect free (no prompt,
-// no settings write, no crash.log). Everything after that -- the
-// prompt, the install, and all future startup work -- runs with
-// the reporter installed when the user consented. Install failure
-// is non-fatal by the helper's contract and never gates startup.
+// the consent prompt, signal policy and reporter install, so
+// --help, --version, --capabilities and usage errors are
+// side-effect free (no prompt, no settings write, no crash.log,
+// no signal disposition changed -- --help piped into head keeps
+// standard SIGPIPE behaviour). The signal policy installs after
+// the consent prompt and before the crash reporter, SDL and any
+// thread: before that point there is no state to flush, so the
+// default disposition is correct, and the terminal prompt stays
+// Ctrl-C-able instead of having SIGINT blocked under a blocking
+// getline. The crash reporter installs after the policy and
+// uninstalls before it (disjoint signal sets, Phase 17 vs 26), so
+// it is still up through a signal-driven teardown. Both installs
+// are non-fatal and announced on stderr when they fail; neither
+// gates startup. A graceful SIGINT/SIGTERM shutdown exits
+// 128 + signo (130/143) after teardown, so scripts see the cause.
 
 #include "CrashConsentPrompt.h"
 #include "SdlWindow.h"
+#include "SignalShutdown.h"
 #include "ShellOptions.h"
 
 #include "ClientCrashReporterLinux.h"
@@ -71,6 +83,23 @@ void logInstallStatus(RBX::Client::Linux::ClientCrashReporterStatus status)
                   << "); continuing without it\n";
         break;
     }
+}
+
+/// Teardown in exact reverse order of installation: crash
+/// reporter first, signal policy last, so the reporter covers a
+/// crash inside signal-driven teardown. Returns the exit code
+/// unchanged, for `return teardown(code);` at every exit after
+/// the policy installs. A termination signal that arrived during
+/// exit is drained by uninstallSignalShutdown() and logged here
+/// instead of killing the process through the restored mask.
+int teardown(int exitCode)
+{
+    RBX::Client::Linux::uninstallClientCrashReporter();
+    const int drained = uninstallSignalShutdown();
+    if (drained > 0)
+        std::cerr << "RobloxPlayer: " << terminationSignalName(drained)
+                  << " arrived during exit; already shutting down\n";
+    return exitCode;
 }
 
 } // namespace
@@ -126,35 +155,62 @@ int main(int argc, char* argv[])
         options, interactive, std::cin, std::cerr);
     std::cerr << consent.message << "\n";
 
+    // Phase 26 policy, before the crash reporter, SDL and any
+    // thread (SignalShutdown.h has the ordering reasoning).
+    // Failure is announced and non-fatal: the shell still opens,
+    // with default dispositions -- SIGPIPE/SIGTERM kill the old
+    // way, and SDL's own handler remains the window fallback.
+    if (!installSignalShutdown())
+        std::cerr << "signals: could not install the SIGPIPE/"
+                     "SIGTERM policy ("
+                  << std::strerror(errno)
+                  << "); continuing with default signal handling\n";
+
     if (consent.installReporter)
         logInstallStatus(
             RBX::Client::Linux::installClientCrashReporter());
     else
         std::cerr << "crash reporting: reporter not installed\n";
 
+    // A termination signal that arrived during startup
+    // stops the shell here, gracefully, instead of opening a
+    // window or printing the not-implemented stop. Accepting it
+    // released both signals, so a second one forces the exit.
+    const int earlySigno = checkTerminationSignal();
+    if (earlySigno > 0)
+    {
+        std::cerr << "RobloxPlayer: shutting down gracefully on "
+                  << terminationSignalName(earlySigno)
+                  << " (send it again to force)\n";
+        return teardown(terminationExitCode(earlySigno));
+    }
+
     if (options.window)
     {
-        // Opt-in diagnostic window, after consent + reporter
-        // install so a crash inside SDL is reported like any
-        // other startup crash. The reporter is uninstalled on
-        // every outcome below.
+        // Opt-in diagnostic window, after consent + signal policy
+        // + reporter install so a crash inside SDL is reported
+        // like any other startup crash and SIGTERM closes the
+        // window gracefully. Reporter and policy are uninstalled
+        // on every outcome below, in reverse order.
         const WindowResult window =
             runDiagnosticWindow(options.windowTimeoutMs);
         std::cerr << "RobloxPlayer: " << window.message << "\n";
         if (options.hasPlace)
             std::cerr << "Place file was checked but NOT loaded: "
                       << options.placePath << "\n";
-        RBX::Client::Linux::uninstallClientCrashReporter();
         switch (window.status)
         {
         case kWindowClosedCleanly:
-            return kExitOk;
+            return teardown(kExitOk);
+        case kWindowTerminatedBySignal:
+            return teardown(
+                terminationExitCode(window.terminationSignal));
         case kWindowNotCompiledIn:
-            return kExitNotImplemented;
+            return teardown(kExitNotImplemented);
         case kWindowFailed:
-            return kExitWindowFailed;
+            return teardown(kExitWindowFailed);
         }
-        return kExitWindowFailed;
+        return teardown(kExitWindowFailed);
     }
 
     // The honest stop. Later Phase 50 steps replace this block
@@ -185,6 +241,5 @@ int main(int argc, char* argv[])
         std::cerr << "Place file was checked but NOT loaded: "
                   << options.placePath << "\n";
 
-    RBX::Client::Linux::uninstallClientCrashReporter();
-    return kExitNotImplemented;
+    return teardown(kExitNotImplemented);
 }

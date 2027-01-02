@@ -282,7 +282,10 @@ std::string usageText()
         "fine but the client (or the SDL2 window) is not "
         "implemented yet,\n"
         "4 = --window was compiled in but SDL2 could not open "
-        "a window.\n";
+        "a window,\n"
+        "130/143 = SIGINT/SIGTERM received and the shell shut "
+        "down gracefully\n"
+        "(send the signal again during teardown to force).\n";
 }
 
 } // namespace LinuxClient

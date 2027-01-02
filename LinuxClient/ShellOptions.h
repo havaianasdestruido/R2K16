@@ -31,6 +31,10 @@ namespace LinuxClient
 /// Exit codes, also printed by --help. Distinct so scripts and the
 /// future CI smoke test can tell "shell ran and declared itself
 /// incomplete" (3) from "you called it wrong" (2) and success (0).
+/// A graceful SIGINT/SIGTERM shutdown (SignalShutdown.h) exits
+/// 128 + signo (130/143) instead of an enum value here, the
+/// encoding scripts already read as "ended because of this
+/// signal", with teardown still run to completion.
 enum ShellExitCode
 {
     kExitOk = 0,             ///< --help / --version / --capabilities,
