@@ -325,6 +325,9 @@ void TaskScheduler::reschedule(boost::shared_ptr<Job> job)
 			{
 				// Reschedule immediately without waiting for other jobs.  Prevents theoretical deadlocks.
 				i->cyclicExecutiveExecuted = false;
+#ifdef __linux__
+				wakeIdleThreads(); // Phase 21: cyclic job runnable again
+#endif
 			}
 		}
 	}
@@ -348,6 +351,9 @@ void TaskScheduler::add(boost::shared_ptr<Job> job)
 			RBXASSERT( std::find( cyclicExecutiveJobs.begin(), cyclicExecutiveJobs.end(), job ) == cyclicExecutiveJobs.end() );
 			cyclicExecutiveJobs.push_back( job );
 			std::sort(cyclicExecutiveJobs.begin(), cyclicExecutiveJobs.end(), jobCompare);
+#ifdef __linux__
+			wakeIdleThreads(); // Phase 21: new cyclic job; scheduleJob signals the other paths
+#endif
 		}
 		else
 		{
@@ -383,6 +389,9 @@ void TaskScheduler::scheduleJob(Job& job)
 		{
 			i->isRunning = false;
 		}
+#ifdef __linux__
+		wakeIdleThreads(); // Phase 21: cyclic job available again
+#endif
 		return;
 	}
 
@@ -407,6 +416,9 @@ void TaskScheduler::scheduleJob(Job& job)
                 job.updatePriority();
             }
 			enqueueWaitingJob(job);
+#ifdef __linux__
+			wakeIdleThreads(); // Phase 21: waiting job available now
+#endif
 			return;
 		}
 	}
@@ -414,6 +426,12 @@ void TaskScheduler::scheduleJob(Job& job)
 	job.sleepRate.sample(1);
 	job.startSleeping();
 	insert_from_back(sleepingJobs, job, Job::isLowerWakeTime);
+#ifdef __linux__
+	// Phase 21: sleeping job added. Its wakeTime may be sooner than
+	// what idle threads computed their timeout from, so wake them to
+	// recompute instead of letting them oversleep the due time.
+	wakeIdleThreads();
+#endif
 }
 
 
