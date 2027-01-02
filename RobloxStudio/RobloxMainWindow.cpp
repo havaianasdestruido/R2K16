@@ -1482,6 +1482,19 @@ void RobloxMainWindow::commonSlot(bool isChecked)
 
 bool RobloxMainWindow::commonSlotShortcut(QAction* action, bool isChecked)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// With StudioSeparateActionByActivationMethod, a shortcut is
+	// routed here instead of activating the action, so
+	// actionStartPage would never emit triggered() and the
+	// declared-absence explanation in setupSlots() would never
+	// show. Explain and report handled, same as a click.
+	if (action == actionStartPage)
+	{
+		(void)isChecked;
+		StudioUtilities::showStartPageUnavailableOnLinux();
+		return true;
+	}
+#endif
 	if (!preventActionCounterSending)
 		sendActionCounterEvent(action->objectName() + "Shortcut");
 
@@ -1610,6 +1623,27 @@ void RobloxMainWindow::fileNew()
 
 void RobloxMainWindow::openStartPage(bool checked, QString optionalQueryParams /* = "" */)
 {
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// No Start Page browser document exists on Linux
+	// (getOrCreateDoc(BROWSER) returns NULL by design, no
+	// embedded web view, docs/linux-webview.md), so do not build
+	// the Start Page URL, wait for web authentication or attempt
+	// a BROWSER open that cannot succeed. Keep the toggle
+	// truthful: unchecking re-enters openStartPage(false), which
+	// lands here again and returns without touching the doc
+	// manager. No dialog here: this slot also runs for
+	// programmatic setChecked(true) during startup
+	// (handleCommandLineOptions and the constructor fallback),
+	// and a modal explanation nobody asked for -- twice, since
+	// the constructor re-checks after handleCommandLineOptions
+	// unchecks -- would punish every launch that opens no place.
+	// The explanation lives on the action's triggered() signal
+	// in setupSlots(), which only user activation emits.
+	(void)optionalQueryParams;
+	if (checked)
+		actionStartPage->setChecked(false);
+	return;
+#else
 	if(checked)
 	{
 		QString fileToOpen;
@@ -1657,6 +1691,7 @@ void RobloxMainWindow::openStartPage(bool checked, QString optionalQueryParams /
 		if (pDoc)
             requestDocClose(*pDoc, false);
 	}
+#endif
 }
 
 void RobloxMainWindow::fileOpen()
@@ -2785,6 +2820,19 @@ void RobloxMainWindow::setupSlots()
 	
 	connect(&Roblox::Instance(),SIGNAL(marshallAppEvent(void*,bool)), this,SLOT(processAppEvent(void*)));
 	connect(actionStartPage, SIGNAL(toggled(bool)), this, SLOT(openStartPage(bool)));
+#if defined(RBX_LINUX) || defined(Q_OS_LINUX)
+	// Declared absence on the click: triggered() is emitted only
+	// by user activation (menu, toolbar, ribbon, shortcut), never
+	// by the programmatic setChecked() calls at startup, so the
+	// explanation appears exactly when the user asks for the
+	// Start Page and never as a startup modal. The checked value
+	// is ignored on purpose: openStartPage() above has already
+	// unchecked the action by the time triggered() fires, and on
+	// Linux the Start Page can never be open, so every activation
+	// is an attempt to open it, never a request to close it.
+	connect(actionStartPage, &QAction::triggered, this,
+		[](bool) { StudioUtilities::showStartPageUnavailableOnLinux(); });
+#endif
 	connect(actionFullScreen, SIGNAL(toggled(bool)), this, SLOT(toggleFullScreen(bool)));
 
 	updateShortcutSet();
