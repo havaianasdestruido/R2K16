@@ -78,6 +78,31 @@ namespace RBX
 #define LUA_USE_READLINE	/* needs some extra libraries */
 #endif
 
+/* ROBLOX Linux (PHASES.md Phases 25/32): nothing in the build defines
+** LUA_USE_LINUX, so desktop Linux used to fall through to the
+** loadlib.c stub ("dynamic libraries not enabled") and to tmpnam()
+** for os.tmpname, even though the root CMake already links
+** ${CMAKE_DL_LIBS} into the roblox library and the default C path
+** below already searches for .so files. Select the POSIX + dlopen
+** configuration directly on desktop Linux. LUA_USE_LINUX itself is
+** not defined because it also pulls in LUA_USE_READLINE, which only
+** the stand-alone interpreter (lua.c, not in the App source list)
+** uses and which would add a readline dependency the engine does
+** not need. Android also defines __linux__ but keeps its previous
+** configuration; Windows/macOS/iOS/Durango never see this block.
+** This does not expose package.loadlib to scripts: ScriptContext
+** does not open the package library. It makes the dlopen loader
+** real for the host (built-in/native plugins, Phase 25) instead of
+** a stub that pretends the platform cannot load .so files. */
+#if (defined(RBX_LINUX) || defined(__linux__)) && !defined(__ANDROID__)
+#if !defined(LUA_USE_POSIX)
+#define LUA_USE_POSIX
+#endif
+#if !defined(LUA_USE_DLOPEN)
+#define LUA_USE_DLOPEN		/* -ldl via ${CMAKE_DL_LIBS}, root CMake */
+#endif
+#endif
+
 #if defined(LUA_USE_MACOSX)
 #define LUA_USE_POSIX
 #define LUA_DL_DYLD		/* does not need extra library */
@@ -197,6 +222,19 @@ namespace RBX
 #else
 #define LUA_API __declspec(dllimport)
 #endif
+
+#elif (defined(RBX_LINUX) || defined(__linux__)) && \
+      !defined(__ANDROID__) && defined(__ELF__) && defined(__GNUC__)
+
+/* ROBLOX Linux (Phase 25): the root CMake compiles UNIX targets
+** with -fvisibility=hidden, so a plain `extern` LUA_API hid every
+** lua_ and luaopen_ symbol inside libroblox.so and a dlopened .so
+** plugin could not resolve the Lua API from its host. Mark the
+** public API default-visibility, the same treatment the Linux
+** crash reporter and signal policy entry points already get.
+** LUAI_FUNC internals stay hidden below. Other platforms keep the
+** plain extern they had. */
+#define LUA_API		__attribute__((visibility("default"))) extern
 
 #else
 
