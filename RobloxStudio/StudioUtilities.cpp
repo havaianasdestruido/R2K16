@@ -658,6 +658,21 @@ namespace StudioUtilities
 				"editing is unaffected; actions that need an account "
 				"stay unavailable until a native login flow is scoped."));
 	}
+
+	void showStartPageUnavailableOnLinux()
+	{
+		QMessageBox::information(
+			&UpdateUIManager::Instance().getMainWindow(),
+			QObject::tr("Start Page unavailable"),
+			QObject::tr("The Start Page is unavailable on Linux: it was "
+				"a web page shown in the embedded web view, and Linux "
+				"Studio has no embedded web view. Offline editing is "
+				"unaffected -- File > New, File > Open and your recent "
+				"files work as usual. Actions that need an account "
+				"stay unavailable until a native login flow is scoped; "
+				"logging in in the system browser cannot return its "
+				"login cookies to Studio."));
+	}
 #endif
 
 	bool checkNetworkAndUserAuthentication(bool openStartPage)

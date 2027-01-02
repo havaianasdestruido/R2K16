@@ -102,6 +102,16 @@ namespace StudioUtilities
 	 * silently opening nothing or pretending to log in.
 	 */
 	void showStartPageLoginUnavailableOnLinux();
+
+	/**
+	 * Declared absence for the Start Page itself on Linux: the
+	 * Start Page was a web page in the embedded web view, which
+	 * Linux Studio does not have (docs/linux-webview.md), so
+	 * activating its action explains that on the click and points
+	 * at the offline paths that do work, instead of toggling
+	 * silently over a browser document that cannot exist.
+	 */
+	void showStartPageUnavailableOnLinux();
 #endif
 
 	int translateKeyModifiers(Qt::KeyboardModifiers state, const QString &text);
