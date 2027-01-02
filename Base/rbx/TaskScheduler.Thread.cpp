@@ -59,8 +59,37 @@ public:
 	void join()
 	{
 		end();
+#ifdef __linux__
+		// Phase 21 (wave 16): never destroy a joinable boost::thread.
+		// The old code ignored the timed_join result, so after the 20 s
+		// timeout the scoped_ptr destructor ran on a still-joinable
+		// thread and terminated the process; the self-join case skipped
+		// the join and hit the same destructor. Detaching a timed-out
+		// worker instead would let it keep touching taskScheduler after
+		// the scheduler is gone (use-after-free), so on Linux the
+		// timeout is a diagnostic point, not an abandonment: log it,
+		// then join for real. A hung job now hangs shutdown visibly
+		// instead of crashing it or corrupting memory. Self-join is
+		// the one safe detach: loop() holds a shared_ptr to this
+		// Thread, so it outlives the boost::thread object.
+		if (!thread)
+			return;
+		if (thread->get_id() == boost::this_thread::get_id())
+		{
+			thread->detach();
+			return;
+		}
+		if (!thread->timed_join(boost::posix_time::milliseconds(JOIN_TIMEOUT)))
+		{
+			if (RBX::Log::current())
+				RBX::Log::current()->writeEntry(RBX::Log::Information,
+					"TaskScheduler::Thread::join timed out after 20s; waiting for the job to finish instead of destroying a joinable thread");
+			thread->join();
+		}
+#else
 		if (thread->get_id() != boost::this_thread::get_id())
 			thread->timed_join(boost::posix_time::milliseconds(JOIN_TIMEOUT));
+#endif
 	}
 
 	void printJobInfo()
