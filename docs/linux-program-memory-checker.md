@@ -81,6 +81,10 @@ case-sensitivity front, not this one. Separately,
 `ProgramMemoryChecker.h` and listed in `App/CMakeLists.txt` -- does
 not exist in the repository at the base of this change, so a full
 repo build of this header is blocked on that regardless of platform.
+(Update, wave 19 F1: it is gitignored because the original build
+generated it per build; the CMake build now generates it into the
+build tree when no source-tree copy exists -- see
+`docs/linux-random-constant.md`.)
 
 ## Validation
 
