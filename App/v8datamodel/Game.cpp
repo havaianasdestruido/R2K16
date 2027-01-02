@@ -74,7 +74,15 @@ namespace RBX {
         cookieSharingPolicy = RBX::Http::CookieSharingSingleProcessMultipleThreads;
 #elif defined(RBX_PLATFORM_DURANGO)
 		cookieSharingPolicy = RBX::Http::CookieSharingSingleProcessMultipleThreads;
-#elif defined(_WIN32) || defined(__APPLE__)
+#elif defined(_WIN32) || defined(__APPLE__) || (defined(__linux__) && !defined(__ANDROID__))
+	// Desktop Linux follows the Windows/macOS policy, not the
+	// mobile single-process one: the Phase 55 CookiesEngine is
+	// a real file-backed store shared on disk (XDG, flock-
+	// serialised, docs/linux-cookies.md), so with
+	// PersistenceCurlCookies on, Studio reads and the player
+	// writes the same store exactly as on Windows/macOS.
+	// Http::init below already takes the WinHttp (curl) branch
+	// for every non-Windows, non-Durango platform.
 	if (DFFlag::PersistenceCurlCookies)
 	{
         cookieSharingPolicy = RBX::Http::CookieSharingMultipleProcessesWrite;
