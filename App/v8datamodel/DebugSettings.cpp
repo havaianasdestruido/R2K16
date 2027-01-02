@@ -576,7 +576,11 @@ double DebugSettings::processCores() const
 		return 1;
 	
 	return count;
-#elif __ANDROID__
+#elif __ANDROID__ || __linux__
+    // Desktop Linux: same SystemUtil query Android uses; the
+    // Linux implementation (Base/rbx/Linux/SystemUtil.cpp) is
+    // sysconf(_SC_NPROCESSORS_ONLN) with a floor of 1, matching
+    // the Darwin hw.ncpu meaning above.
     return SystemUtil::getCPULogicalCount();
 #else
 #error Unsupported platform.
