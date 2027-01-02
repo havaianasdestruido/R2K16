@@ -17,6 +17,10 @@
 #include "boost/noncopyable.hpp"
 #include "boost/intrusive/list.hpp"
 
+#ifdef __linux__
+#include <pthread.h> // Phase 21: idle condition variable below
+#endif
+
 #ifdef _WIN32
 #   undef min
 #   undef max
@@ -156,6 +160,46 @@ namespace RBX
 		void decrementThreadCount();
 
 		RBX::mutex mutex;
+
+#ifdef __linux__
+		// Phase 21 (wave 17): signaled idle wait, replacing the 1 ms
+		// nap in Thread::loop(). RBX::mutex keeps its pthread_mutex_t
+		// private with no accessor (threadsafe.h), so the idle wait
+		// cannot pthread_cond_wait on the scheduler mutex itself; it
+		// gets its own mutex/condvar pair plus a generation counter.
+		// A waiter snapshots the generation BEFORE looking for a job
+		// under the scheduler mutex, then waits for the generation to
+		// change: a signal that lands between the snapshot and the
+		// wait is seen in the predicate, so no wakeup is lost.
+		// Signallers bump the generation and broadcast (never signal
+		// one: the woken thread might be disabled while another idle
+		// thread could run the job). Lock order is scheduler mutex
+		// -> idleMutex everywhere; the idle mutex is never held while
+		// taking the scheduler mutex (cond_wait releases it), so the
+		// pair cannot deadlock. Declared before `threads` so these
+		// outlive the Thread objects whose destructors may still
+		// signal during teardown; intentionally never explicitly
+		// destroyed (the scheduler is a singleton, and a Thread
+		// destructor signalling after an explicit cond_destroy in
+		// ~TaskScheduler would be use-after-destroy).
+		pthread_mutex_t idleMutex;
+		pthread_cond_t idleCond;
+		unsigned long long idleGeneration;
+
+		void wakeIdleThreads();
+		unsigned long long idleGenerationSnapshot();
+		// Waits until the generation differs from `generation` or
+		// `timeoutSeconds` elapse, whichever comes first. The timeout
+		// is clamped inside, so this never busy-spins and never
+		// waits unboundedly on a wakeup source nobody signals.
+		void waitForIdleWork(unsigned long long generation, double timeoutSeconds);
+		// How long an idle thread may wait before it must re-check
+		// for time-based eligibility (sleeping job due, cyclic frame
+		// boundary). Caller must hold the scheduler mutex: this reads
+		// nextWakeTime and the cyclic-executive state, which the old
+		// nap path read unlocked via getShortestSleepTime().
+		double idleWaitTimeoutSeconds();
+#endif
 
 		typedef std::set< shared_ptr<Job> > AllJobs;
 		AllJobs allJobs;

@@ -9,6 +9,11 @@
 #include "boost/scoped_ptr.hpp"
 #include "rbx/ProcessPerfCounter.h"
 #include "rbx/Profiler.h"
+#ifdef __linux__
+#include <errno.h> // Phase 21: ETIMEDOUT from pthread_cond_timedwait
+#include <stdexcept> // Phase 21: idle condvar init failure, like RBX::mutex
+#include <time.h> // Phase 21: CLOCK_MONOTONIC deadline for the idle wait
+#endif
 
 using namespace RBX;
 using boost::shared_ptr;
@@ -221,6 +226,27 @@ TaskScheduler::TaskScheduler()
 ,nonCyclicJobsToDo(0)
 ,lastCyclcTimestamp(Time::now<Time::Fast>())
 {
+#ifdef __linux__
+	// Phase 21 (wave 17): idle condvar on CLOCK_MONOTONIC, so a wall
+	// clock step cannot stretch or cut an idle wait (same choice as
+	// the CEvent timed wait). Failure throws, matching RBX::mutex's
+	// pthread_mutex_init handling; the setclock call stays out of
+	// RBXASSERT, which is a no-op in release builds. No matching
+	// destroy in ~TaskScheduler: see the member comment in the header.
+	if (pthread_mutex_init(&idleMutex, NULL) != 0)
+		throw std::runtime_error("failed in TaskScheduler to initialize idle pthread_mutex_init.");
+	idleGeneration = 0;
+	{
+		pthread_condattr_t attr;
+		if (pthread_condattr_init(&attr) != 0)
+			throw std::runtime_error("failed in TaskScheduler to initialize idle pthread_condattr_init.");
+		const int setclockResult = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+		const int condResult = (setclockResult == 0) ? pthread_cond_init(&idleCond, &attr) : setclockResult;
+		pthread_condattr_destroy(&attr);
+		if (condResult != 0)
+			throw std::runtime_error("failed in TaskScheduler to initialize idle pthread_cond_init.");
+	}
+#endif
 	runningJobCounterThread.reset(new boost::thread(RBX::thread_wrapper(boost::bind(&TaskScheduler::sampleRunningJobCount, this), "Roblox sampleRunningJobCount")));
 
 	// Publish the fast flag out to the schedulers API so that it can be overridden by specific clients.
@@ -497,6 +523,111 @@ Time::Interval TaskScheduler::getShortestSleepTime() const
 {
 	return nextWakeTime - Time::now<Time::Fast>();
 }
+
+#ifdef __linux__
+namespace
+{
+	// Upper bound on one idle wait. Signalled work (add, reschedule,
+	// scheduleJob, enable, end) wakes waiters immediately; this cap
+	// only bounds eligibility that changes with time alone and has
+	// no signaller: a waiting job whose error turns positive on the
+	// periodic recalculation in findJobToRunNonCyclicJobs, an arbiter
+	// whose throttling decays, a job enabled outside the scheduler.
+	// 10 ms keeps that latency in the same class as the old 1 ms nap
+	// while cutting idle wakeups per thread from ~1000/s to ~100/s.
+	const double kIdleWaitCapSeconds = 0.010;
+	// Lower bound, so a deadline that is already due cannot turn the
+	// wait into a busy-spin if findJobToRun still finds nothing.
+	const double kIdleWaitFloorSeconds = 0.0001;
+}
+
+void TaskScheduler::wakeIdleThreads()
+{
+	if (pthread_mutex_lock(&idleMutex) != 0)
+		return;
+	++idleGeneration;
+	pthread_cond_broadcast(&idleCond);
+	pthread_mutex_unlock(&idleMutex);
+}
+
+unsigned long long TaskScheduler::idleGenerationSnapshot()
+{
+	unsigned long long generation = 0;
+	if (pthread_mutex_lock(&idleMutex) == 0)
+	{
+		generation = idleGeneration;
+		pthread_mutex_unlock(&idleMutex);
+	}
+	return generation;
+}
+
+double TaskScheduler::idleWaitTimeoutSeconds()
+{
+	double timeout = kIdleWaitCapSeconds;
+
+	// Wake when the earliest sleeping job comes due, if sooner.
+	const double sleepSeconds = getShortestSleepTime().seconds();
+	if (sleepSeconds > 0 && sleepSeconds < timeout)
+		timeout = sleepSeconds;
+
+	// Wake at the cyclic-executive frame boundary, if sooner: that
+	// transition is time-based (checkStillWaitingNextFrame) and
+	// nobody signals it.
+	if (cyclicExecutiveEnabled && cyclicExecutiveWaitForNextFrame && DataModel30fpsThrottle)
+	{
+		const double frameRemaining = (double)minFrameDelta60Hz2every3
+			- (Time::now<Time::Fast>() - lastCyclcTimestamp).seconds();
+		if (frameRemaining > 0 && frameRemaining < timeout)
+			timeout = frameRemaining;
+	}
+
+	return timeout;
+}
+
+void TaskScheduler::waitForIdleWork(unsigned long long generation, double timeoutSeconds)
+{
+	if (!(timeoutSeconds > kIdleWaitFloorSeconds))
+		timeoutSeconds = kIdleWaitFloorSeconds;
+	if (timeoutSeconds > kIdleWaitCapSeconds)
+		timeoutSeconds = kIdleWaitCapSeconds;
+
+	struct timespec deadline;
+	clock_gettime(CLOCK_MONOTONIC, &deadline);
+	deadline.tv_sec += (time_t)timeoutSeconds;
+	deadline.tv_nsec += (long)((timeoutSeconds - (double)(time_t)timeoutSeconds) * 1000000000.0);
+	if (deadline.tv_nsec >= 1000000000L)
+	{
+		deadline.tv_sec += 1;
+		deadline.tv_nsec -= 1000000000L;
+	}
+
+	if (pthread_mutex_lock(&idleMutex) != 0)
+	{
+		// Never fall back to spinning: keep the old 1 ms nap.
+		const struct timespec nap = {0, 1000000};
+		::nanosleep(&nap, NULL);
+		return;
+	}
+	while (idleGeneration == generation)
+	{
+		const int result = pthread_cond_timedwait(&idleCond, &idleMutex, &deadline);
+		if (result == ETIMEDOUT)
+			break;
+		if (result != 0)
+		{
+			// Unexpected condvar failure: nap 1 ms instead of
+			// returning straight into a tight re-check loop.
+			pthread_mutex_unlock(&idleMutex);
+			const struct timespec nap = {0, 1000000};
+			::nanosleep(&nap, NULL);
+			return;
+		}
+		// Spurious wakeup: predicate and absolute deadline are
+		// re-checked, so the wait neither ends early nor stretches.
+	}
+	pthread_mutex_unlock(&idleMutex);
+}
+#endif
 
 
 void TaskScheduler::wakeSleepingJobs()
