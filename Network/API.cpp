@@ -121,6 +121,19 @@ static void initVersion1()
 #elif defined(__APPLE__) && defined(__i386)
 	//0.235.0macplayeraskljfLUZF, sha1: a7377e56dedd0d8e0fecafbec93cf00f0b2edca1, then rot13 and put below
 	RBX::Network::securityKey = RBX::rot13("n7377r56qrqq0q8r0srpnsorp93ps00s0o2rqpn1");
+#elif defined(__linux__) && !defined(__ANDROID__)
+	// Desktop Linux has no issued player security key: the keys
+	// above are per-release, per-platform values generated
+	// externally (version+platform+product+salt), and reusing
+	// the Windows or macOS key would impersonate that platform
+	// to the server. Leave securityKey empty instead -- a
+	// declared absence that fails closed: the client sends an
+	// empty key and Server::securityKeyMatches only accepts
+	// keys in its allowedSecurityVersions list, so a Linux
+	// player is rejected with ID_SECURITYKEY_MISMATCH until a
+	// real Linux key is issued and added here. Studio is
+	// unaffected (it calls initWithoutSecurity, never this).
+	RBX::Network::securityKey = "";
 #else
     #error "Unsupported platform"
 #endif
