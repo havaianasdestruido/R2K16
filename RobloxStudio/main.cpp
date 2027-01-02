@@ -54,7 +54,15 @@
     // standalone RobloxStudio configure therefore never references
     // it. Windows/macOS never see this include.
     #include "rbx/Linux/CrashReporterLinux.h"
+    // Phase 26 signal policy (docs/linux-signals.md): SIGPIPE
+    // ignored, SIGINT/SIGTERM delivered via signalfd to the Qt
+    // event loop below. Same RBX_LINUX reasoning as the crash
+    // reporter include above.
+    #include "rbx/Linux/SignalPolicyLinux.h"
+    #include <QSocketNotifier>
+    #include <QWidget>
     #include <cerrno>
+    #include <csignal>
     #include <cstdio>
     #include <cstring>
 #endif
@@ -215,6 +223,26 @@ public:
 int main(int argc, char *argv[])
 {
 #ifdef RBX_LINUX
+    // Install the signal policy first of all, before the crash
+    // reporter and before QApplication or any thread exists:
+    // SIGPIPE becomes EPIPE instead of a silent kill on a closed
+    // socket, and SIGINT/SIGTERM are blocked onto a signalfd the
+    // event loop watches below, so session logout / systemctl stop
+    // / Ctrl-C shut Studio down through its normal close path
+    // instead of mid-write. Failure is not fatal (offline-first:
+    // Studio must still open), but it is not silent either -- the
+    // warning says termination goes back to the default kill.
+    if (!RBX::Process::Linux::isSignalPolicyInstalled())
+    {
+        errno = 0;
+        if (!RBX::Process::Linux::installSignalPolicy())
+        {
+            std::fprintf(stderr,
+                "RobloxStudio: signal policy not installed (%s); "
+                "SIGPIPE/SIGTERM keep their default behaviour\n",
+                errno != 0 ? std::strerror(errno) : "unknown error");
+        }
+    }
     // Install the crash reporter before anything else -- before
     // QApplication exists -- so a startup crash (Qt platform plugin,
     // settings, MainWindow construction) still leaves a trace at
@@ -254,6 +282,65 @@ int main(int argc, char *argv[])
         
     RobloxApplication app(argc,argv);
     Q_INIT_RESOURCE(RobloxStudio);
+
+#ifdef RBX_LINUX
+    // Watch the termination signalfd from the event loop. On the
+    // first SIGINT/SIGTERM: hand the signals back first, so a
+    // second one kills a shutdown that hangs (or a save prompt the
+    // user cannot answer), then close the windows through the
+    // normal path -- MainWindow's close handling, including any
+    // unsaved-changes prompt, decides; cancelling that prompt
+    // keeps Studio running, with the signals already released.
+    // With no visible window yet (signal during startup) there is
+    // nothing to prompt about, so quit directly. The notifier is
+    // parented to the application and dies with it, before
+    // uninstallSignalPolicy() closes the fd at the end of main().
+    if (RBX::Process::Linux::terminationSignalFd() >= 0)
+    {
+        QSocketNotifier* terminationNotifier = new QSocketNotifier(
+            RBX::Process::Linux::terminationSignalFd(),
+            QSocketNotifier::Read, &app);
+        QObject::connect(terminationNotifier,
+            &QSocketNotifier::activated, &app,
+            [&app](QSocketDescriptor, QSocketNotifier::Type)
+            {
+                const int sig =
+                    RBX::Process::Linux::readTerminationSignal();
+                if (sig <= 0)
+                    return;
+                std::fprintf(stderr,
+                    "RobloxStudio: received %s, shutting down "
+                    "(send it again to force)\n",
+                    sig == SIGTERM ? "SIGTERM" :
+                    sig == SIGINT ? "SIGINT" : "a termination signal");
+                RBX::Process::Linux::releaseTerminationSignals();
+
+                bool anyVisible = false;
+                const QWidgetList topLevel =
+                    QApplication::topLevelWidgets();
+                for (int i = 0; i < topLevel.size(); ++i)
+                    anyVisible = anyVisible || topLevel[i]->isVisible();
+                if (!anyVisible)
+                {
+                    app.quit();
+                    return;
+                }
+                QApplication::closeAllWindows();
+                // Do not rely on quitOnLastWindowClosed: if every
+                // window really closed, exit; if a close was
+                // cancelled, a visible window remains and Studio
+                // keeps running, as the user just chose.
+                bool stillVisible = false;
+                const QWidgetList remaining =
+                    QApplication::topLevelWidgets();
+                for (int i = 0; i < remaining.size(); ++i)
+                    stillVisible =
+                        stillVisible || remaining[i]->isVisible();
+                if (!stillVisible)
+                    app.quit();
+            });
+    }
+#endif
 	
 	// Platform independent settings
 	QApplication::setOrganizationName("Roblox");
@@ -342,6 +429,11 @@ int main(int argc, char *argv[])
 	// shutdown is still reported, and uninstall() is a no-op when
 	// install failed at startup.
 	RBX::Crash::Linux::uninstall();
+	// Reverse order of installation: the signal policy goes last,
+	// restoring the SIGPIPE disposition (and the signal mask, if
+	// no termination signal was ever released). A no-op when
+	// installation failed at startup.
+	RBX::Process::Linux::uninstallSignalPolicy();
 #endif
 	return retVal;
 }
