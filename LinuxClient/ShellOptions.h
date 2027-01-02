@@ -6,16 +6,20 @@
 // boot, place loading from CLI. Gate: empty baseplate opens and
 // renders.").
 //
-// This first shell step is deliberately only the honest outer
-// layer: argument parsing, the crash-reporting consent prompt
-// (CrashConsentPrompt.h) and a capability declaration. It has no
-// window, no main loop, no DataModel and no place loading yet, so
-// the Phase 50 gate (empty baseplate opens and renders) is NOT met
-// by this code and nothing here pretends otherwise: a run that
-// would need the client exits with kExitNotImplemented after saying
-// exactly what is missing. Options that only a real client could
-// honour (window size, join/auth arguments, graphics settings) are
-// rejected as unknown instead of being accepted and ignored.
+// The shell is deliberately only the honest outer layer:
+// argument parsing, the crash-reporting consent prompt
+// (CrashConsentPrompt.h), an opt-in minimal SDL2 diagnostic
+// window (SdlWindow.h, --window, compiled in only with
+// RBX_LINUX_CLIENT_SDL_WINDOW=ON) and a capability declaration.
+// It has no DataModel, no place loading and no engine rendering
+// yet, so the Phase 50 gate (empty baseplate opens and renders)
+// is NOT met by this code and nothing here pretends otherwise: a
+// run that would need the client exits with kExitNotImplemented
+// after saying exactly what is missing, and --capabilities
+// reports the window as not-implemented unless it was compiled
+// in. Options that only a real client could honour (window
+// size, join/auth arguments, graphics settings) are rejected as
+// unknown instead of being accepted and ignored.
 
 #include <string>
 
@@ -29,9 +33,13 @@ namespace LinuxClient
 /// incomplete" (3) from "you called it wrong" (2) and success (0).
 enum ShellExitCode
 {
-    kExitOk = 0,             ///< --help / --version / --capabilities.
+    kExitOk = 0,             ///< --help / --version / --capabilities,
+                             ///< or --window closed cleanly.
     kExitUsage = 2,          ///< Bad arguments or missing place file.
-    kExitNotImplemented = 3  ///< Parsed fine; client not built yet.
+    kExitNotImplemented = 3, ///< Parsed fine; client (or the SDL2
+                             ///< window) not built yet.
+    kExitWindowFailed = 4    ///< --window compiled in but SDL2
+                             ///< could not open a window.
 };
 
 /// Crash-reporting choice given on the command line. Unset means
@@ -50,7 +58,7 @@ struct ShellOptions
     ShellOptions()
         : help(false), version(false), capabilities(false),
           noPrompt(false), crashChoice(kCrashChoiceUnset),
-          hasPlace(false)
+          hasPlace(false), window(false), windowTimeoutMs(0)
     {
     }
 
@@ -67,6 +75,17 @@ struct ShellOptions
     /// Parsed and existence-checked by the shell; not loaded (place
     /// loading is the unbuilt part of Phase 50).
     std::string placePath;
+    /// Open the minimal SDL2 diagnostic window (SdlWindow.h)
+    /// instead of stopping at the not-implemented exit. Still no
+    /// DataModel, place loading or rendering; a place file given
+    /// alongside is reported not loaded. When the window was not
+    /// compiled in the run exits kExitNotImplemented saying so.
+    bool window;
+    /// With --window: close the diagnostic window after this
+    /// many milliseconds (1..3600000) so smoke runs can prove
+    /// open/pump/close unattended. 0 waits for the user. Giving
+    /// the timeout without --window is a usage error.
+    int windowTimeoutMs;
 };
 
 struct ParseResult

@@ -61,6 +61,45 @@ ParseResult parseShellOptions(int argc, const char* const* argv)
             {
                 options.noPrompt = true;
             }
+            else if (std::strcmp(arg, "--window") == 0)
+            {
+                if (options.window)
+                    return failure("--window may be given only once");
+                options.window = true;
+            }
+            else if (startsWith(arg, "--window-timeout-ms="))
+            {
+                const char* value =
+                    arg + std::strlen("--window-timeout-ms=");
+                if (options.windowTimeoutMs != 0)
+                    return failure(
+                        "--window-timeout-ms may be given only once");
+                // Digits only, bounded: no sign, no suffix, no
+                // overflow games -- a smoke-test knob, not a
+                // general duration parser.
+                long parsed = 0;
+                bool valid = value[0] != '\0';
+                for (const char* p = value; *p != '\0'; ++p)
+                {
+                    if (*p < '0' || *p > '9')
+                    {
+                        valid = false;
+                        break;
+                    }
+                    parsed = parsed * 10 + (*p - '0');
+                    if (parsed > 3600000L)
+                    {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (!valid || parsed < 1)
+                    return failure(
+                        std::string("--window-timeout-ms=") + value +
+                        " is not a timeout: use whole milliseconds "
+                        "from 1 to 3600000");
+                options.windowTimeoutMs = static_cast<int>(parsed);
+            }
             else if (std::strcmp(arg, "--place") == 0)
             {
                 if (i + 1 >= argc)
@@ -116,6 +155,11 @@ ParseResult parseShellOptions(int argc, const char* const* argv)
         options.placePath = arg;
     }
 
+    if (options.windowTimeoutMs != 0 && !options.window)
+        return failure(
+            "--window-timeout-ms needs --window: there is no "
+            "window to time out otherwise");
+
     result.ok = true;
     return result;
 }
@@ -123,9 +167,18 @@ ParseResult parseShellOptions(int argc, const char* const* argv)
 std::string versionText()
 {
     // No invented release version: this is the incomplete Phase 50
-    // shell, and the string says so wherever it is pasted.
+    // shell, and the string says so wherever it is pasted. The
+    // window wording follows the compile-time opt-in so the
+    // string never claims a window this binary does not have.
+#ifdef RBX_LINUX_CLIENT_HAVE_SDL2
+    return "RobloxPlayer Linux shell (Phase 50, incomplete: "
+           "diagnostic SDL2 window only, no DataModel, place "
+           "loading or rendering yet)\n";
+#else
     return "RobloxPlayer Linux shell (Phase 50, incomplete: no "
-           "window, DataModel or place loading yet)\n";
+           "window compiled in, no DataModel or place loading "
+           "yet)\n";
+#endif
 }
 
 std::string capabilitiesText()
@@ -135,8 +188,16 @@ std::string capabilitiesText()
         "argument-parsing=implemented\n"
         "crash-reporting-consent-prompt=implemented\n"
         "crash-reporting=local-only-no-upload\n"
+#ifdef RBX_LINUX_CLIENT_HAVE_SDL2
+        // Minimal diagnostic window/event pump only (SdlWindow.h):
+        // opening it proves the windowing layer, not a client.
+        // Rendering stays not-implemented below on purpose.
+        "window=minimal-sdl2-diagnostic\n"
+        "main-loop=minimal-sdl2-event-pump\n"
+#else
         "window=not-implemented\n"
         "main-loop=not-implemented\n"
+#endif
         "datamodel=not-implemented\n"
         "place-loading=not-implemented\n"
         "rendering=not-implemented\n"
@@ -157,9 +218,10 @@ std::string usageText()
         "only: it parses arguments, asks once about local crash "
         "reporting,\n"
         "installs the local crash reporter when consented, and "
-        "then stops.\n"
-        "It does NOT open a window, boot a DataModel, load a "
-        "place, render,\n"
+        "then stops\n"
+        "(or, with --window, opens a minimal SDL2 diagnostic "
+        "window).\n"
+        "It does NOT boot a DataModel, load a place, render,\n"
         "play audio, or connect to any server yet (Phase 50 gate "
         "not met;\n"
         "see docs/linux-client.md). A place file is checked to "
@@ -184,6 +246,25 @@ std::string usageText()
         "                           nothing is ever sent. off "
         "installs no\n"
         "                           crash handler at all.\n"
+        "      --window             Open the minimal SDL2 "
+        "diagnostic window\n"
+        "                           (event pump only; no "
+        "DataModel, place\n"
+        "                           loading or rendering). "
+        "Close it with\n"
+        "                           the window button, Escape "
+        "or Q. Only\n"
+        "                           in builds compiled with "
+        "RBX_LINUX_\n"
+        "                           CLIENT_SDL_WINDOW=ON; "
+        "otherwise the\n"
+        "                           run exits 3 saying so.\n"
+        "      --window-timeout-ms=<n>\n"
+        "                           With --window: close the "
+        "window after\n"
+        "                           <n> milliseconds "
+        "(1..3600000), for\n"
+        "                           unattended smoke runs.\n"
         "      --no-prompt          Never ask about crash "
         "reporting; use the\n"
         "                           recorded choice, the "
@@ -194,11 +275,14 @@ std::string usageText()
         "  --                       Treat the rest as positional "
         "arguments.\n"
         "\n"
-        "Exit codes: 0 = --help/--version/--capabilities, "
-        "2 = bad arguments\n"
-        "or missing place file, 3 = arguments fine but the "
-        "client itself is\n"
-        "not implemented yet.\n";
+        "Exit codes: 0 = --help/--version/--capabilities or "
+        "--window closed\n"
+        "cleanly, 2 = bad arguments or missing place file, "
+        "3 = arguments\n"
+        "fine but the client (or the SDL2 window) is not "
+        "implemented yet,\n"
+        "4 = --window was compiled in but SDL2 could not open "
+        "a window.\n";
 }
 
 } // namespace LinuxClient
