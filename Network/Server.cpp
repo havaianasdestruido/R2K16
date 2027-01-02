@@ -15,10 +15,10 @@
 
 #include "Script/ModuleScript.h"
 #include "Script/script.h"
-#include "Util/http.h"
-#include "Util/RobloxGoogleAnalytics.h"
-#include "Util/Statistics.h"
-#include "Util/SoundService.h"
+#include "util/Http.h"
+#include "util/RobloxGoogleAnalytics.h"
+#include "util/Statistics.h"
+#include "util/SoundService.h"
 #include "V8DataModel/DataModel.h"
 #include "V8DataModel/partinstance.h"
 #include "V8DataModel/Workspace.h"			// TODO - move distributed physics switch somewhere else

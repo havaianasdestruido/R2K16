@@ -8,7 +8,7 @@
 #include "V8DataModel/DataModel.h"
 
 #include "BitStream.h"
-#include "Util/ProgramMemoryChecker.h"
+#include "util/ProgramMemoryChecker.h"
 #include "V8DataModel/HackDefines.h"
 #include "Security/FuzzyTokens.h"
 #include "Security/ApiSecurity.h"
