@@ -13,6 +13,8 @@
 #   endif
 #elif defined(__ANDROID__)
 #   define RBX_BUILD_CRYPT
+#elif defined(__linux__)
+#   define RBX_BUILD_CRYPT
 #else
 #   error Unsupported platform.
 #endif
