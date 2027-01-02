@@ -1,5 +1,7 @@
 #include "SdlWindow.h"
 
+#include "SignalShutdown.h"
+
 #ifndef RBX_LINUX_CLIENT_HAVE_SDL2
 
 // Stub for builds without RBX_LINUX_CLIENT_SDL_WINDOW=ON. The
@@ -19,6 +21,21 @@ bool sdlWindowCompiledIn()
 
 WindowResult runDiagnosticWindow(int /*timeoutMs*/)
 {
+    // A termination signal that arrived during startup outranks
+    // "not compiled in": the user asked the shell to stop, and
+    // reporting anything else would misstate why it exited.
+    const int signo = checkTerminationSignal();
+    if (signo > 0)
+    {
+        WindowResult result;
+        result.status = kWindowTerminatedBySignal;
+        result.terminationSignal = signo;
+        result.message = std::string("shutting down gracefully on ") +
+            terminationSignalName(signo) +
+            " (no window was opened; send it again to force)";
+        return result;
+    }
+
     WindowResult result;
     result.status = kWindowNotCompiledIn;
     result.message =
@@ -109,7 +126,32 @@ bool sdlWindowCompiledIn()
 
 WindowResult runDiagnosticWindow(int timeoutMs)
 {
+    // A termination signal that arrived during startup
+    // stops the shell before SDL starts; opening a window just
+    // to close it would misstate the shutdown.
+    const int earlySigno = checkTerminationSignal();
+    if (earlySigno > 0)
+    {
+        WindowResult result;
+        result.status = kWindowTerminatedBySignal;
+        result.terminationSignal = earlySigno;
+        result.message = std::string("shutting down gracefully on ") +
+            terminationSignalName(earlySigno) +
+            " (no window was opened; send it again to force)";
+        return result;
+    }
+
     SdlGuard guard;
+
+    // While the Phase 26 policy is installed, SIGINT/SIGTERM are
+    // blocked onto its signalfd and the pump below owns them;
+    // SDL's own handlers for those signals must not also be
+    // installed, or they would sit behind the block and then
+    // fight the released second signal. When policy installation
+    // failed, the hint is left alone and SDL's handler remains
+    // the graceful fallback (it converts the signal to SDL_QUIT).
+    if (signalShutdownInstalled())
+        SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 
     // Video only: no audio subsystem, no joystick/gamecontroller,
     // nothing the shell cannot honour yet.
@@ -133,9 +175,22 @@ WindowResult runDiagnosticWindow(int timeoutMs)
     const Uint32 startTicks = SDL_GetTicks();
     unsigned eventsSeen = 0;
     bool closedByTimeout = false;
+    int terminationSignal = 0;
 
     for (;;)
     {
+        // Phase 26 checkpoint: SIGINT/SIGTERM are blocked, so
+        // they cannot interrupt SDL_WaitEventTimeout below; the
+        // wait slices (250 ms, or the remaining smoke timeout)
+        // bound how long a shutdown request waits, and this
+        // check at the top of every iteration -- after every
+        // event and every slice -- is where it is accepted.
+        // Accepting releases both signals, so a second one kills
+        // the teardown below if it hangs.
+        terminationSignal = checkTerminationSignal();
+        if (terminationSignal > 0)
+            break;
+
         int waitMs = 250;
         if (timeoutMs > 0)
         {
@@ -181,15 +236,28 @@ WindowResult runDiagnosticWindow(int timeoutMs)
     }
 
     std::ostringstream message;
-    message << "diagnostic SDL2 window closed cleanly ("
-            << (closedByTimeout ? "timeout elapsed"
-                                : "closed by user")
-            << ", " << eventsSeen << " event(s) pumped); "
-            << "no DataModel, place loading or engine "
-               "rendering ran";
-
     WindowResult result;
-    result.status = kWindowClosedCleanly;
+    if (terminationSignal > 0)
+    {
+        message << "diagnostic SDL2 window closed gracefully on "
+                << terminationSignalName(terminationSignal)
+                << " (" << eventsSeen
+                << " event(s) pumped; send it again to force); "
+                << "no DataModel, place loading or engine "
+                   "rendering ran";
+        result.status = kWindowTerminatedBySignal;
+        result.terminationSignal = terminationSignal;
+    }
+    else
+    {
+        message << "diagnostic SDL2 window closed cleanly ("
+                << (closedByTimeout ? "timeout elapsed"
+                                    : "closed by user")
+                << ", " << eventsSeen << " event(s) pumped); "
+                << "no DataModel, place loading or engine "
+                   "rendering ran";
+        result.status = kWindowClosedCleanly;
+    }
     result.message = message.str();
     result.eventsSeen = eventsSeen;
     return result;

@@ -23,6 +23,21 @@
 // instead of pretending, so main.cpp needs no #ifdefs and a
 // default RBX_BUILD_LINUX_CLIENT=ON build gains no SDL2
 // dependency.
+//
+// Signals (Phase 26 adoption, SignalShutdown.h): main() installs
+// the policy before the window opens, so SIGPIPE is ignored and
+// SIGINT/SIGTERM arrive on a signalfd instead of killing the
+// shell mid-teardown. The pump below checks that fd on every
+// iteration -- its existing 250 ms blocking-wait slices bound
+// the shutdown latency, with no spin and no extra thread -- and
+// on a signal destroys the window, quits SDL and reports
+// kWindowTerminatedBySignal; main() then uninstalls the crash
+// reporter and the policy and exits 128 + signo. The first
+// signal releases both, so a second one kills a teardown that
+// hangs. SDL's own SIGINT/SIGTERM handlers are disabled while
+// the policy is installed so they cannot fight the signalfd;
+// when policy installation failed they stay as the graceful
+// fallback they already were (SDL converts them to SDL_QUIT).
 
 #include <string>
 
@@ -43,18 +58,30 @@ enum WindowStatus
     /// SDL2 is compiled in but initialisation or window creation
     /// failed (for example no display); message carries
     /// SDL_GetError().
-    kWindowFailed
+    kWindowFailed,
+    /// A SIGINT/SIGTERM arrived (before or while the window was
+    /// open) and the shell shut down gracefully through the
+    /// Phase 26 policy instead of being killed by it.
+    /// terminationSignal carries which one; main() exits
+    /// 128 + terminationSignal after teardown.
+    kWindowTerminatedBySignal
 };
 
 struct WindowResult
 {
-    WindowResult() : status(kWindowFailed), eventsSeen(0) {}
+    WindowResult()
+        : status(kWindowFailed), eventsSeen(0), terminationSignal(0)
+    {
+    }
 
     WindowStatus status;
     /// Human-readable outcome for stderr; never empty.
     std::string message;
     /// SDL events pumped before closing; 0 when no window ran.
     unsigned eventsSeen;
+    /// SIGINT/SIGTERM when status is kWindowTerminatedBySignal,
+    /// else 0.
+    int terminationSignal;
 };
 
 /// True when this binary was built with the SDL2 window compiled
@@ -67,7 +94,8 @@ bool sdlWindowCompiledIn();
 /// timeoutMs > 0, until that many milliseconds elapse -- the
 /// timeout exists so CI/smoke runs can prove open/pump/close
 /// without a human. timeoutMs == 0 waits for the user. The
-/// window is destroyed and SDL shut down on every path.
+/// window is destroyed and SDL shut down on every path,
+/// including a SIGINT/SIGTERM shutdown (above).
 WindowResult runDiagnosticWindow(int timeoutMs);
 
 } // namespace LinuxClient
