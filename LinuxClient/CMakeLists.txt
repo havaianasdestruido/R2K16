@@ -2,7 +2,9 @@
 #
 # What the target is today: the honest outer layer only --
 # argument parsing, the first-run crash-reporting consent prompt
-# (Phase 58), local crash-reporter installation, then a loud
+# (Phase 58), the Phase 26 signal policy (SignalShutdown.h:
+# SIGPIPE ignored, SIGINT/SIGTERM graceful via signalfd), local
+# crash-reporter installation, then a loud
 # not-implemented exit -- plus, behind a second opt-in, a minimal
 # SDL2 diagnostic window (docs/linux-client.md). No DataModel,
 # place loading or engine rendering yet; the Phase 50 gate (empty
@@ -30,12 +32,13 @@
 #     behind Studio, so it must not tax every configure.
 #   - Linux with RBX_BUILD_LINUX_CLIENT=ON: builds the RobloxPlayer
 #     executable from main.cpp + ShellOptions.cpp +
-#     CrashConsentPrompt.cpp + SdlWindow.cpp (stub unless
-#     RBX_LINUX_CLIENT_SDL_WINDOW=ON, above), linking the roblox
-#     shared library for
-#     the exported Phase 58 helper (ClientShared/Linux/
-#     ClientCrashReporterLinux.h, default visibility for exactly
-#     this link). The helper's Base dependencies already ride that
+#     CrashConsentPrompt.cpp + SignalShutdown.cpp + SdlWindow.cpp
+#     (stub unless RBX_LINUX_CLIENT_SDL_WINDOW=ON, above), linking
+#     the roblox shared library for the exported Phase 58 helper
+#     (ClientShared/Linux/ClientCrashReporterLinux.h) and the
+#     Phase 26 signal policy (Base/include/rbx/Linux/
+#     SignalPolicyLinux.h), both default-visibility for exactly
+#     this link. Their Base dependencies already ride that
 #     library; no new link input is added here.
 #
 # Wiring: the root CMakeLists.txt declares RBX_BUILD_LINUX_CLIENT
@@ -82,6 +85,8 @@ add_executable(LinuxClient
   ShellOptions.h
   CrashConsentPrompt.cpp
   CrashConsentPrompt.h
+  SignalShutdown.cpp
+  SignalShutdown.h
   SdlWindow.cpp
   SdlWindow.h)
 
@@ -93,9 +98,13 @@ set_target_properties(LinuxClient PROPERTIES
   CXX_STANDARD_REQUIRED ON)
 
 # ClientCrashReporterLinux.h lives with the helper in ClientShared;
-# it needs only <string> itself, so no Base include path is added.
+# SignalPolicyLinux.h (included by SignalShutdown.cpp) lives in
+# Base/include. Both headers are self-contained, so these two
+# include paths are the whole addition; no Base sources compile
+# into this target, the policy symbols ride the roblox library.
 target_include_directories(LinuxClient PRIVATE
-  ${CMAKE_CURRENT_SOURCE_DIR}/../ClientShared/Linux)
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ClientShared/Linux
+  ${CMAKE_CURRENT_SOURCE_DIR}/../Base/include)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(LinuxClient PRIVATE -Wall -Wextra)
@@ -124,7 +133,7 @@ else()
   message(WARNING
     "LinuxClient: no roblox target in this configure, so the "
     "RobloxPlayer executable cannot link the Phase 58 crash "
-    "helper (installClientCrashReporter and friends). Configure "
+    "helper and the Phase 26 signal policy. Configure "
     "from the repository root with -DRBX_BUILD_LINUX_CLIENT=ON "
     "for a linkable shell; this standalone configure only checks "
     "the guards and sources.")
