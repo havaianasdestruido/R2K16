@@ -1,11 +1,14 @@
 
 #include "rbx/TaskScheduler.h"
-#include "rbx/boost.hpp"
+#include "rbx/Boost.hpp" // Phase 21: on-disk case; lowercase only worked on Windows/macOS
 #include "rbx/TaskScheduler.Job.h"
 #include "CPUCount.h"
 #include "boost/enable_shared_from_this.hpp"
 #include "rbx/Log.h"
 #include "rbx/Profiler.h"
+#ifndef _WIN32
+#include <time.h> // Phase 21: nanosleep(); usleep() was removed from POSIX.1-2008 and is hidden under strict feature macros
+#endif
 
 using namespace RBX;
 using boost::shared_ptr;
@@ -20,17 +23,22 @@ LOGGROUP(TaskSchedulerFindJob)
 class TaskScheduler::Thread : public boost::enable_shared_from_this<Thread>
 {
 	boost::scoped_ptr<boost::thread> thread;
-	volatile bool done;
+	// Phase 21: done/enabled are written by other threads (end(),
+	// disableThreads()/enableThreads()) and read in loop() with no
+	// lock held, so volatile bool was a data race (and volatile does
+	// not order anything on Linux/GCC). rbx::atomic<int> keeps the
+	// same read/write syntax at every use site in this file.
+	rbx::atomic<int> done;
 	TaskScheduler* const taskScheduler;
 
 	Thread(TaskScheduler* taskScheduler)
-		:done(false)
-		,enabled(true)
+		:done(0)
 		,taskScheduler(taskScheduler)
+		,enabled(1)
 	{}
 public:
 	shared_ptr<Job> job;
-	volatile bool enabled;
+	rbx::atomic<int> enabled;
 	static shared_ptr<Thread> create(TaskScheduler* taskScheduler)
 	{
 		shared_ptr<Thread> thread(new Thread(taskScheduler));
@@ -311,7 +319,11 @@ void TaskScheduler::Thread::loop()
 #ifdef _WIN32
 				::Sleep(1);
 #else
-				::usleep(1000);
+				// Phase 21: nanosleep instead of usleep (see <time.h>
+				// include above). Same 1 ms idle nap; EINTR just wakes
+				// the loop early to re-check for work/done.
+				const struct timespec nap = {0, 1000000};
+				::nanosleep(&nap, NULL);
 #endif
 			}
 		}
