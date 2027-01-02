@@ -97,6 +97,24 @@ CrashReportingConsent crashReportingConsent()
     return persisted;
 }
 
+bool crashReportingConsentNeedsPrompt()
+{
+    const char* env = std::getenv(kConsentEnvVar);
+    if (env != NULL)
+    {
+        CrashReportingConsent fromEnv;
+        if (parseConsent(env, fromEnv))
+            return false; // explicit per-run override: do not ask
+    }
+
+    ::RBX::Linux::SettingsFile settings;
+    if (!loadSettings(settings))
+        return false; // broken record: fail closed, do not prompt over it
+
+    std::string value;
+    return !settings.getString(kConsentKey, value);
+}
+
 bool setCrashReportingConsent(CrashReportingConsent consent)
 {
     ::RBX::Linux::SettingsFile settings;

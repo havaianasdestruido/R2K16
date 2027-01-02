@@ -5,16 +5,17 @@
 // default. Gate: forced crash produces a report the user can inspect
 // before sending.").
 //
-// There is no Linux client entry point to wire yet: the Phase 50
-// LinuxClient shell does not exist in the tree, WindowsClient/main.cpp
-// is a Win32 _tWinMain that no Linux configure compiles, and
-// RCCService is a Windows service (its Linux daemon is Phase 67, and
-// it is not the client). Putting a guarded call in either of those
-// files would be dead code pretending to be wiring, so Phase 58 lands
-// the part that can be real today: this entry-point helper, compiled
-// into the roblox shared library through the ClientShared OBJECT
-// library on RBX_LINUX (ClientShared/CMakeLists.txt), which the
-// Phase 50 shell calls as the first thing in its main():
+// The Linux client entry point is the Phase 50 LinuxClient shell
+// (LinuxClient/main.cpp); WindowsClient/main.cpp is a Win32
+// _tWinMain that no Linux configure compiles, and RCCService is a
+// Windows service (its Linux daemon is Phase 67, and it is not the
+// client), so neither of those files is wired. This entry-point
+// helper is compiled into the roblox shared library through the
+// ClientShared OBJECT library on RBX_LINUX
+// (ClientShared/CMakeLists.txt), and the shell calls it after
+// argument parsing and the consent prompt, before any startup work
+// that could crash (argument parsing itself is side-effect free so
+// --help never installs a reporter or writes a log):
 //
 //     #ifdef RBX_LINUX
 //         RBX::Client::Linux::installClientCrashReporter();
@@ -44,8 +45,10 @@
 //     <xdg config>/RobloxPlayer/crash-reporting.settings
 //     (crashReportingConsent=local-only|off), which is the file the
 //     Phase 50 shell's consent prompt writes through
-//     setCrashReportingConsent() below; the prompt UI itself belongs
-//     to the shell that does not exist yet and is not faked here.
+//     setCrashReportingConsent() below; the prompt itself is the
+//     shell's first-run terminal prompt
+//     (LinuxClient/CrashConsentPrompt.cpp). There is no GUI prompt
+//     yet, because the shell has no window yet.
 //   - RBX_CRASH_REPORTING=off|local-only in the environment overrides
 //     the persisted choice for that run (support/diagnostics escape
 //     hatch, and how the sandbox gate exercises both branches). An
@@ -67,7 +70,7 @@
 
 // Same reason as RBX_CRASH_LINUX_API in CrashReporterLinux.h: the
 // root build compiles UNIX targets with -fvisibility=hidden and the
-// future client executable reaches this helper through the shared
+// client executable reaches this helper through the shared
 // roblox library, so the entry points need default visibility or the
 // executable cannot link them.
 #define RBX_CLIENT_CRASH_LINUX_API __attribute__((visibility("default")))
@@ -103,6 +106,18 @@ enum ClientCrashReporterStatus
 /// present-but-unreadable/malformed settings file or an unrecognised
 /// persisted value yields CrashReportingOff (fail closed, see above).
 RBX_CLIENT_CRASH_LINUX_API CrashReportingConsent crashReportingConsent();
+
+/// True only when the shell should ask the user: no valid
+/// RBX_CRASH_REPORTING override for this run, no persisted choice,
+/// and a readable settings store to record the answer in. A
+/// malformed/unreadable consent record returns false (consent fails
+/// closed to off and the prompt must not paper over a broken
+/// record; setCrashReportingConsent() would refuse to overwrite it
+/// anyway), and a recorded choice or environment override is never
+/// re-asked. The Phase 50 shell prompts only when this is true and
+/// it is running interactively; otherwise the documented local-only
+/// default applies for that run and nothing is persisted.
+RBX_CLIENT_CRASH_LINUX_API bool crashReportingConsentNeedsPrompt();
 
 /// Persist the consent choice for future runs (the call the Phase 50
 /// shell's prompt makes). Preserves any other keys already in the
