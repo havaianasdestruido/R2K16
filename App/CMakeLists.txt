@@ -72,6 +72,18 @@ elseif(RBX_LINUX)
   # (MD5Hasher, ProfanityFilter, Sound, SafeChat, CoreScript) do not
   # link on Linux.
   list(APPEND SOURCES util/Linux/StringConv.cpp)
+  # MemoryStats: used/free/total for the common MemoryStatsCommon.cpp
+  # (slowCheckMemoryLevel); Win/Darwin/Android have their own above.
+  list(APPEND SOURCES util/Linux/MemoryStats.cpp)
+  # MachineIdUploader: fillMachineId for the common
+  # MachineIdUploader.cpp (banned-machine check, Studio startup);
+  # a return-false stub would silently accept every machine.
+  list(APPEND SOURCES util/Linux/MachineIdUploader.cpp)
+  # md5.c: MD5_Init/Update/Final for the common MD5Hasher.cpp.
+  # Win32 and Apple list it in their branches; Android does not
+  # (pre-existing Android gap, left as-is). Portable public-domain
+  # C, no platform code.
+  list(APPEND SOURCES util/md5.c)
 endif(ANDROID)
 
 list(APPEND HEADERS include/lua/lua.hpp)
