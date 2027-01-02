@@ -39,30 +39,74 @@ char publicKey[] = {
 };
 #endif
 
-//Helper Fn for Base64 Decode, pass out the unsigned char** with the caller responsibility to free out
-int unbase64(char *input, unsigned char **out)
+// Decode a base64 signature. Returns the decoded length (> 0) and
+// hands the caller a malloc'd buffer to free, or 0 with *out == NULL
+// on any malformed input: empty, non-alphabet bytes, misplaced
+// padding, or a decode that produces nothing. Whitespace (including
+// the newlines a wrapped signature may carry) is ignored, matching
+// what the Windows ATL decoder tolerates. The old implementation
+// wrote buffer[length] = 0 into a malloc(strlen) buffer -- one byte
+// past the end when the decode filled it, and buffer[-1] when
+// BIO_read failed -- so the bounds are explicit here.
+int unbase64(const std::string& input, unsigned char** out)
 {
+    *out = 0;
 #ifdef RBX_BUILD_CRYPT
-    BIO *b64, *bmem;
+    std::string clean;
+    clean.reserve(input.size());
+    for (size_t i = 0; i < input.size(); ++i)
+    {
+        char c = input[i];
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+            continue;
+        clean.push_back(c);
+    }
+    if (clean.empty() || clean.size() % 4 != 0)
+        return 0;
+    size_t padding = 0;
+    for (size_t i = 0; i < clean.size(); ++i)
+    {
+        char c = clean[i];
+        bool alphabet = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                        (c >= '0' && c <= '9') || c == '+' || c == '/';
+        if (c == '=')
+        {
+            ++padding;
+            if (padding > 2 || i < clean.size() - 2)
+                return 0;
+        }
+        else if (!alphabet || padding > 0)
+        {
+            return 0;
+        }
+    }
 
-    // base64 encoding is longer than the original 'string'
-    int length = strlen(input);
-    unsigned char *buffer = (unsigned char *)malloc(length);
-
-    b64 = BIO_new(BIO_f_base64());
+    unsigned char* buffer =
+        (unsigned char*)malloc(clean.size() + 1);
+    if (!buffer)
+        return 0;
+    BIO* b64 = BIO_new(BIO_f_base64());
+    BIO* bmem = BIO_new_mem_buf((void*)clean.data(), (int)clean.size());
+    if (!b64 || !bmem)
+    {
+        BIO_free(b64);
+        BIO_free(bmem);
+        free(buffer);
+        return 0;
+    }
     BIO_set_flags(b64, BIO_FLAGS_BASE64_NO_NL);
-
-    bmem = BIO_new_mem_buf(input, length);
     bmem = BIO_push(b64, bmem);
-
-    length = BIO_read(bmem, buffer, length);
-    buffer[length] = 0;
-
+    int length = BIO_read(bmem, buffer, (int)clean.size());
     BIO_free_all(bmem);
-
+    if (length <= 0)
+    {
+        free(buffer);
+        return 0;
+    }
     *out = buffer; // caller frees
     return length;
 #else
+    (void)input;
     return 0;
 #endif
 }
@@ -74,7 +118,7 @@ int unbase64(char *input, unsigned char **out)
 // stops verifying. This is verification only -- nothing here signs
 // new data, and no MD5/DES legacy path exists (PHASES.md Phase 24).
 // Returns 1 only on a verified signature; every failure returns 0.
-int verifyMessage(char* message, char* sig_b64)
+int verifyMessage(const std::string& message, const std::string& sig_b64)
 {
 #ifdef RBX_BUILD_CRYPT
     unsigned char* signature = 0;
@@ -105,7 +149,7 @@ int verifyMessage(char* message, char* sig_b64)
     int ret = 0;
     if (ctx &&
         EVP_DigestVerifyInit(ctx, NULL, EVP_sha1(), NULL, pkey) == 1 &&
-        EVP_DigestVerifyUpdate(ctx, message, strlen(message)) == 1)
+        EVP_DigestVerifyUpdate(ctx, message.data(), message.size()) == 1)
     {
         ret = (EVP_DigestVerifyFinal(ctx, signature, length) == 1) ? 1 : 0;
     }
@@ -139,7 +183,7 @@ namespace RBX
 	//Crypt implementation with RSA security using SHA1 algorithm for signature verification.
 	void Crypt::verifySignatureBase64(std::string messageStr, std::string signatureStr)
 	{
-		if (!verifyMessage((char*)messageStr.c_str(), (char*)signatureStr.c_str()))
+		if (!verifyMessage(messageStr, signatureStr))
 			throw std::runtime_error("");  // message hidden on purpose - prevent reverse engineering
 	}
 			
