@@ -41,6 +41,13 @@ endif(NOT UNIX)
 list(APPEND CMAKE_PREFIX_PATH "${CONTRIB_PATH}")
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/cmake/Modules")
 
+# RandomConstant.h (RBX_BUILDSEED) is gitignored and generated per
+# build; generate it into the build tree when no source-tree copy
+# exists. Root scope, before every add_subdirectory(), so all targets
+# resolve "security/RandomConstant.h" to the same header with the same
+# seed. An existing source-tree header wins untouched (see the module).
+include(RandomConstant)
+
 # Set the CONTRIB_PATH from ENV.
 if(NOT CONTRIB_PATH)
   file(TO_CMAKE_PATH "$ENV{CONTRIB_PATH}" CONTRIB_PATH)

@@ -189,7 +189,16 @@ list(APPEND HEADERS include/script/script.h)
 list(APPEND HEADERS include/security/SecurityContext.h)
 list(APPEND HEADERS include/security/FuzzyTokens.h)
 list(APPEND HEADERS include/security/ApiSecurity.h)
-list(APPEND HEADERS include/security/RandomConstant.h)
+# RandomConstant.h is generated per build (cmake/Modules/
+# RandomConstant.cmake): list the header this build actually uses --
+# the generated build-tree copy, or the source-tree copy when an
+# external generation step supplied one -- instead of a path that
+# does not exist in a fresh checkout and fails generation.
+if(RBX_RANDOM_CONSTANT_HEADER)
+  list(APPEND HEADERS ${RBX_RANDOM_CONSTANT_HEADER})
+else()
+  list(APPEND HEADERS include/security/RandomConstant.h)
+endif()
 list(APPEND HEADERS include/security/JunkCode.h)
 list(APPEND HEADERS include/stdafx.h)
 list(APPEND HEADERS include/solver/Constraint.h)
