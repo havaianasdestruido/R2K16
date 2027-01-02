@@ -1022,7 +1022,13 @@ namespace RBX
             fs::path platformAssetFolderModifier = "../PlatformContent/durango/";
 #elif defined(RBX_PLATFORM_IOS)
             fs::path platformAssetFolderModifier = "../ios/";
-#elif defined(__APPLE__) || defined(_WIN32)
+#elif defined(__APPLE__) || defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+            // Desktop Linux is a PC platform here: it ships the
+            // same PlatformContent/pc tree Windows/macOS use
+            // (PlatformContent/ has pc/, ios/, android/ and
+            // durango/ only; there is no linux/ variant to point
+            // at, and inventing one would canonical() a path
+            // that does not exist below).
             fs::path platformAssetFolderModifier = "../PlatformContent/pc/";
 #   if  ENABLE_XBOX_STUDIO_BUILD
             platformAssetFolderModifier = "../PlatformContent/Durango/";
