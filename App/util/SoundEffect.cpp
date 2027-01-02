@@ -1,8 +1,8 @@
 /* Copyright 2003-2014 ROBLOX Corporation, All Rights Reserved */
 #include "stdafx.h"
-#include "Util/SoundEffect.h"
-#include "Util/SoundChannel.h"
-#include "Util/SoundService.h"
+#include "util/SoundEffect.h"
+#include "util/SoundChannel.h"
+#include "util/SoundService.h"
 // No backend headers here (Phase 16): effects are created through
 // SoundBackend::System.
 

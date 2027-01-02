@@ -17,7 +17,7 @@
 #if defined(RBX_LINUX) && defined(RBX_AUDIO_OPENAL)
 
 #include "OpenALBackend.h"
-#include "Util/SoundBackend.h"
+#include "util/SoundBackend.h"
 // Unconditional: AudioDecode.h needs no libsndfile headers, and
 // StreamReader is linkable (loud-failure stub) even in a build
 // without RBX_AUDIO_DECODE_SNDFILE. Only the whole-file

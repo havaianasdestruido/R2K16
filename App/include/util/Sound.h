@@ -3,8 +3,8 @@
 #pragma once
 
 #include "v8tree/Instance.h"
-#include "Reflection/Event.h"
-#include "Util/SoundBackend.h"
+#include "reflection/Event.h"
+#include "util/SoundBackend.h"
 
 #define SOUND_RESOURCES_FREED_STRING "Sound backend already closed.  Resources previously freed."
 // Historical name, kept for any caller still using it; the string no

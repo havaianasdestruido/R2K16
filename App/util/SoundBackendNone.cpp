@@ -11,7 +11,7 @@
 // Linux backend is OpenAL Soft; this exists so a build without the
 // OpenAL package is an explicit choice, not a silent accident.
 
-#include "Util/SoundBackend.h"
+#include "util/SoundBackend.h"
 
 #if RBX_SOUND_BACKEND_NONE
 

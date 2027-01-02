@@ -2,7 +2,7 @@
 #pragma once
 
 #include "v8tree/Instance.h"
-#include "Util/SoundBackend.h"
+#include "util/SoundBackend.h"
 
 namespace RBX { namespace Soundscape {
 

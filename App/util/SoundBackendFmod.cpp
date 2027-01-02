@@ -24,7 +24,7 @@
 // the FMOD user data so a late ended callback cannot dereference a
 // dead SoundChannel.
 
-#include "Util/SoundBackend.h"
+#include "util/SoundBackend.h"
 
 #if RBX_SOUND_BACKEND_FMOD
 

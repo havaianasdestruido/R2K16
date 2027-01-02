@@ -3,10 +3,10 @@
 #pragma once
 
 #include "v8tree/Instance.h"
-#include "Reflection/Event.h"
-#include "Util/Sound.h"
-#include "Util/RunStateOwner.h"
-#include "Util/SoundBackend.h"
+#include "reflection/Event.h"
+#include "util/Sound.h"
+#include "util/RunStateOwner.h"
+#include "util/SoundBackend.h"
 
 namespace RBX {
 
