@@ -4,17 +4,23 @@
 // argument parsing (ShellOptions), the first-run crash-reporting
 // consent prompt (CrashConsentPrompt, Phase 58), installation of
 // the local-only Phase 17 crash reporter through the ClientShared
-// helper, and then a loud stop. What it is not: a client. There is
-// no SDL window, main loop, DataModel boot, place loading,
-// rendering, input, audio, networking or authentication here, and
-// the Phase 50 gate ("empty baseplate opens and renders") is not
-// met. A run that gets past parsing therefore exits
-// kExitNotImplemented (3) after naming what is missing, instead of
-// opening an empty window that looks like a client. The SDL2
-// window/loop and DataModel wiring land in later Phase 50 steps
-// behind this same entry point; clients are deprioritised behind
-// Studio without breaking any of them, so this shell must stay
-// truthful rather than impressive.
+// helper, and then either a loud stop or, only when the user
+// passes --window and the build opted into
+// RBX_LINUX_CLIENT_SDL_WINDOW, the minimal SDL2 diagnostic
+// window (SdlWindow.h: opens, pumps events, closes cleanly).
+// What it is not: a client. There is no DataModel boot, place
+// loading, engine rendering, input beyond close/Escape/Q, audio,
+// networking or authentication here, and the Phase 50 gate
+// ("empty baseplate opens and renders") is not met. A run
+// without --window therefore still exits kExitNotImplemented (3)
+// after naming what is missing; --window in a build without the
+// SDL2 opt-in exits 3 saying the window is not compiled in;
+// --window that cannot open exits kExitWindowFailed (4); only a
+// diagnostic window that opened and closed cleanly exits 0, and
+// it says on stderr that no client ran. DataModel wiring lands
+// in later Phase 50 steps behind this same entry point; clients
+// are deprioritised behind Studio without breaking any of them,
+// so this shell must stay truthful rather than impressive.
 //
 // Ordering: parsing and the place-file existence check run before
 // the consent prompt and reporter install, so --help, --version,
@@ -25,6 +31,7 @@
 // is non-fatal by the helper's contract and never gates startup.
 
 #include "CrashConsentPrompt.h"
+#include "SdlWindow.h"
 #include "ShellOptions.h"
 
 #include "ClientCrashReporterLinux.h"
@@ -125,18 +132,55 @@ int main(int argc, char* argv[])
     else
         std::cerr << "crash reporting: reporter not installed\n";
 
-    // The honest stop. Later Phase 50 steps replace this block with
-    // SDL window creation, the main loop and DataModel boot; until
-    // then the shell declares the missing pieces and exits 3 so no
-    // script or user mistakes it for a working client.
+    if (options.window)
+    {
+        // Opt-in diagnostic window, after consent + reporter
+        // install so a crash inside SDL is reported like any
+        // other startup crash. The reporter is uninstalled on
+        // every outcome below.
+        const WindowResult window =
+            runDiagnosticWindow(options.windowTimeoutMs);
+        std::cerr << "RobloxPlayer: " << window.message << "\n";
+        if (options.hasPlace)
+            std::cerr << "Place file was checked but NOT loaded: "
+                      << options.placePath << "\n";
+        RBX::Client::Linux::uninstallClientCrashReporter();
+        switch (window.status)
+        {
+        case kWindowClosedCleanly:
+            return kExitOk;
+        case kWindowNotCompiledIn:
+            return kExitNotImplemented;
+        case kWindowFailed:
+            return kExitWindowFailed;
+        }
+        return kExitWindowFailed;
+    }
+
+    // The honest stop. Later Phase 50 steps replace this block
+    // with DataModel boot behind the window; until then the
+    // shell declares the missing pieces and exits 3 so no script
+    // or user mistakes it for a working client.
     std::cerr
         << "RobloxPlayer: the Linux client is not implemented yet "
-           "(Phase 50 shell only).\n"
-        << "Not done: window, main loop, DataModel, place "
-           "loading, rendering,\n"
-        << "input, audio, networking, authentication. "
-           "Run with --capabilities\n"
-        << "for the machine-readable list.\n";
+           "(Phase 50 shell only).\n";
+    if (sdlWindowCompiledIn())
+        std::cerr
+            << "A minimal SDL2 diagnostic window is compiled in: "
+               "run with\n"
+            << "--window to open it (event pump only, still no "
+               "client).\n"
+            << "Not done: DataModel, place loading, rendering, "
+               "input, audio,\n"
+            << "networking, authentication. ";
+    else
+        std::cerr
+            << "Not done: window (not compiled in), main loop, "
+               "DataModel, place\n"
+            << "loading, rendering, input, audio, networking, "
+               "authentication. ";
+    std::cerr << "Run with --capabilities\n"
+              << "for the machine-readable list.\n";
     if (options.hasPlace)
         std::cerr << "Place file was checked but NOT loaded: "
                   << options.placePath << "\n";
