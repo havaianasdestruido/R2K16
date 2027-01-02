@@ -29,6 +29,7 @@ elseif(RBX_LINUX)
   list(APPEND HEADERS include/rbx/Linux/XdgPathsLinux.h)
   list(APPEND HEADERS include/rbx/Linux/SettingsLinux.h)
   list(APPEND HEADERS include/rbx/Linux/CrashReporterLinux.h)
+  list(APPEND HEADERS include/rbx/Linux/SignalPolicyLinux.h)
 
   list(APPEND SOURCES rbx/Linux/SystemUtil.cpp)
   list(APPEND SOURCES rbx/Linux/XdgPaths.cpp)
@@ -38,6 +39,12 @@ elseif(RBX_LINUX)
   # into Base so the roblox shared library carries it; installing
   # the handler is entry-point work (Phase 58/71), not done here.
   list(APPEND SOURCES rbx/Linux/CrashReporterLinux.cpp)
+  # Phase 26 signal policy: SIGPIPE ignored, SIGINT/SIGTERM blocked
+  # onto a signalfd for graceful shutdown, core-dump policy left to
+  # the system (docs/linux-signals.md). Compiled into Base beside
+  # the crash reporter; installing it is entry-point work, done by
+  # RobloxStudio/main.cpp, not here.
+  list(APPEND SOURCES rbx/Linux/SignalPolicyLinux.cpp)
   # Phase 22: RBX::CPUCount (HardwareInfo.cpp) backed by the Phase 20
   # SystemUtil queries on Linux; the GeekInfo path in that file stays
   # for the platforms that have it. Other platforms do not gain this
