@@ -19,6 +19,10 @@ How it works
   matches exactly. The correction is the on-disk tail of the match.
 * Backslash separators are always an error (they are not path separators on
   Linux), corrected to ``/`` plus any case fix.
+* A leading ``./`` / ``../`` prefix (or ``/``) is part of how the include
+  resolves, not of the tail being case-checked: corrections keep it, so
+  ``"../Util/Http.h"`` fixes to ``"../util/Http.h"``, never to a bare
+  ``"util/Http.h"`` that would resolve through a different search path.
 * Includes with no match at all (system headers, Boost, generated files) are
   ignored: absence from this tree is not evidence of a case error.
 * If case-insensitive matches disagree on the corrected spelling, the include
@@ -69,7 +73,13 @@ def posix(relpath):
 
 
 def build_index(root):
-    """Map lower-cased path -> list of real paths, for every file in tree."""
+    """Map lower-cased basename -> list of real paths, for every file.
+
+    Keying by basename keeps corrections_for() proportional to how many
+    files share the included name instead of scanning every path in the
+    tree for every distinct include, which matters on a tree this size
+    when the checker runs repo-wide in CI.
+    """
     index = {}
     all_files = []
     for dirpath, dirnames, filenames in os.walk(root):
@@ -78,8 +88,25 @@ def build_index(root):
         for name in filenames:
             rel = posix(os.path.relpath(os.path.join(dirpath, name), root))
             all_files.append(rel)
-            index.setdefault(rel.lower(), []).append(rel)
+            index.setdefault(name.lower(), []).append(rel)
     return index, all_files
+
+
+def split_prefix(normalized):
+    """Split an include into (resolution prefix, tail parts).
+
+    The prefix is any leading ``/``, ``./`` and ``../`` segments, kept
+    verbatim (with ``/`` separators) so a correction can reattach it.
+    """
+    prefix = ""
+    rest = normalized
+    if rest.startswith("/"):
+        prefix, rest = "/", rest.lstrip("/")
+    while rest.startswith("./") or rest.startswith("../"):
+        seg, _, rest = rest.partition("/")
+        prefix += seg + "/"
+    parts = [p for p in rest.split("/") if p not in ("", ".")]
+    return prefix, parts
 
 
 def corrections_for(include, index):
@@ -89,10 +116,9 @@ def corrections_for(include, index):
     corrected: the on-disk spelling of the include tail, when unambiguous.
     """
     normalized = include.replace("\\", "/")
-    # Strip leading ./ and ../ segments: suffix matching handles the rest.
-    parts = [p for p in normalized.split("/") if p not in ("", ".")]
-    while parts and parts[0] == "..":
-        parts.pop(0)
+    # Suffix matching handles the tail; the prefix is resolution, kept
+    # aside and reattached to any correction.
+    prefix, parts = split_prefix(normalized)
     if not parts:
         return "unknown", None
     tail = "/".join(parts)
@@ -101,23 +127,22 @@ def corrections_for(include, index):
     exact = False
     corrected_spellings = set()
     # Any indexed file whose path ends with /<tail> (or equals it) matches.
-    # Index keys are full paths, so probe by scanning keys with that suffix;
-    # the tree is tens of thousands of files and includes are cached by the
-    # caller, which keeps this comfortably fast enough for CI.
-    for lower_path, real_paths in index.items():
-        if lower_path == tail_lower or lower_path.endswith("/" + tail_lower):
-            for real in real_paths:
-                real_tail = "/".join(real.split("/")[-len(parts):])
-                if real_tail == tail:
-                    exact = True
-                else:
-                    corrected_spellings.add(real_tail)
+    # The index is keyed by lower-cased basename, so only files sharing
+    # the included name are probed.
+    for real in index.get(parts[-1].lower(), []):
+        if real.lower() == tail_lower or \
+                real.lower().endswith("/" + tail_lower):
+            real_tail = "/".join(real.split("/")[-len(parts):])
+            if real_tail == tail:
+                exact = True
+            else:
+                corrected_spellings.add(real_tail)
     if exact:
-        return "ok", tail
+        return "ok", prefix + tail
     if not corrected_spellings:
         return "unknown", None
     if len(corrected_spellings) == 1:
-        return "case", corrected_spellings.pop()
+        return "case", prefix + corrected_spellings.pop()
     return "ambiguous", None
 
 
