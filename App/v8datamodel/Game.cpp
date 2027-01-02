@@ -24,8 +24,8 @@
 
 #include "v8world/Block.h"
 
-#include "Util/ScriptInformationProvider.h"
-#include "Util/Profiling.h"
+#include "util/ScriptInformationProvider.h"
+#include "util/Profiling.h"
 
 #include "Gui/ProfanityFilter.h"
 #include "script/LuaSettings.h"

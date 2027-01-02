@@ -2,16 +2,16 @@
 #include "stdafx.h"
 
 #include "v8datamodel/ContentProvider.h"
-#include "Util/ScriptInformationProvider.h"
+#include "util/ScriptInformationProvider.h"
 #include "RbxAssert.h"
 #include "v8xml/serializer.h"
 #include "v8xml/xmlserializer.h"
-#include "Util/http.h"
+#include "util/Http.h"
 #include <string.h>
-#include "Util/StandardOut.h"
-#include "Util/FileSystem.h"
-#include "Util/ThreadPool.h"
-#include "Util/Statistics.h"
+#include "util/standardout.h"
+#include "util/FileSystem.h"
+#include "util/ThreadPool.h"
+#include "util/Statistics.h"
 #include "V8DataModel/DataModel.h"
 #include "rbx/Crypt.h"
 #include "StringConv.h"
@@ -42,7 +42,7 @@
 #include "boost/filesystem.hpp"
 
 #ifdef RBX_TEST_BUILD
-#include "Util/Statistics.h"
+#include "util/Statistics.h"
 #endif
 
 #include "XStudioBuild.h"
@@ -831,7 +831,7 @@ namespace RBX {
 
 #include <fstream>
 #include <sstream>
-#include "Util/MD5Hasher.h"
+#include "util/MD5Hasher.h"
 
 namespace RBX
 {

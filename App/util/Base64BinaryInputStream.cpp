@@ -1,5 +1,5 @@
 #include "stdafx.h"
-#include "Util/Base64BinaryInputStream.h"
+#include "util/Base64BinaryInputStream.h"
 
 #include "Rbx/Debug.h"
 
