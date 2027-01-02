@@ -1,10 +1,8 @@
 #include "rbx/Crypt.h"
-#include "rbxFormat.h"
-#include <boost/scoped_array.hpp>
-
-#include <iostream>
+#include <cstdlib>
+#include <cstring>
+#include <stdexcept>
 #include <string>
-#include <sstream>
 
 #if defined(__APPLE__)
 #   include <TargetConditionals.h>
@@ -20,12 +18,9 @@
 #endif
 
 #ifdef RBX_BUILD_CRYPT
-#   include <openssl/sha.h>
 #   include <openssl/bio.h>
-#   include <openssl/x509.h>
 #   include <openssl/evp.h>
 #   include <openssl/pem.h>
-#   include <openssl/err.h>
 #endif // RBX_BUILD_CRYPT
 
 namespace
@@ -72,44 +67,58 @@ int unbase64(char *input, unsigned char **out)
 #endif
 }
 
-// verify that the plaintext message is matching signature (base64 encoded)
+// Verify that the plaintext message matches the base64-encoded
+// signature. The signature scheme is the historical RSA PKCS#1 v1.5
+// over SHA-1 that existing Roblox signatures were produced with;
+// verification must keep that digest or every existing signature
+// stops verifying. This is verification only -- nothing here signs
+// new data, and no MD5/DES legacy path exists (PHASES.md Phase 24).
+// Returns 1 only on a verified signature; every failure returns 0.
 int verifyMessage(char* message, char* sig_b64)
 {
 #ifdef RBX_BUILD_CRYPT
-    SHA_CTX sha_ctx = { 0 };
-    unsigned char digest[SHA_DIGEST_LENGTH];
-    int rc = 1;
-
-    //SHA1((unsigned char*)message, strlen(message), digest);
-    rc = SHA1_Init(&sha_ctx);
-    if (1 != rc)
-        throw RBX::runtime_error("Error during SHA_Init");
-
-    rc = SHA1_Update(&sha_ctx, (unsigned char*)message, strlen(message));
-    if (1 != rc)
-        throw RBX::runtime_error("Error during SHA_Update");
-
-    rc = SHA1_Final(digest, &sha_ctx);
-    if (1 != rc)
-        throw RBX::runtime_error("Error during SHA_Final");
-
-    unsigned char* signature;
+    unsigned char* signature = 0;
     int length = unbase64(sig_b64, &signature);
+    if (length <= 0)
+    {
+        free(signature);
+        return 0;
+    }
 
-    // WARNING: no error checking for brevity
-    BIO* bio = BIO_new_mem_buf(publicKey, sizeof(publicKey));
-
-    RSA* rsa_key = 0;
-    rsa_key = PEM_read_bio_RSA_PUBKEY(bio, NULL, NULL, NULL);
-
-    int ret = RSA_verify(NID_sha1, digest, SHA_DIGEST_LENGTH, signature, length, rsa_key);
-
-    ERR_print_errors_fp(stdout);
-
-    RSA_free(rsa_key);
+    BIO* bio = BIO_new_mem_buf(publicKey, (int)sizeof(publicKey) - 1);
+    EVP_PKEY* pkey = bio ? PEM_read_bio_PUBKEY(bio, NULL, NULL, NULL) : 0;
     BIO_free(bio);
-    free(signature);
+    if (!pkey)
+    {
+        free(signature);
+        return 0;
+    }
 
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+    EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+#else
+    // Android still builds against the vendored OpenSSL 1.0.2c
+    // (cmake/Modules/SSL.cmake), which only has the create/destroy
+    // spelling of the same context.
+    EVP_MD_CTX* ctx = EVP_MD_CTX_create();
+#endif
+    int ret = 0;
+    if (ctx &&
+        EVP_DigestVerifyInit(ctx, NULL, EVP_sha1(), NULL, pkey) == 1 &&
+        EVP_DigestVerifyUpdate(ctx, message, strlen(message)) == 1)
+    {
+        ret = (EVP_DigestVerifyFinal(ctx, signature, length) == 1) ? 1 : 0;
+    }
+    if (ctx)
+    {
+#if OPENSSL_VERSION_NUMBER >= 0x10100000L
+        EVP_MD_CTX_free(ctx);
+#else
+        EVP_MD_CTX_destroy(ctx);
+#endif
+    }
+    EVP_PKEY_free(pkey);
+    free(signature);
     return ret;
 #else
     return 1;
