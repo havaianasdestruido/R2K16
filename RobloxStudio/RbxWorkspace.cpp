@@ -28,12 +28,12 @@
 #include "v8datamodel/Decal.h"
 #include "v8datamodel/Visit.h"
 #include "v8datamodel/GameBasicSettings.h"
-#include "V8DataModel/PartOperationAsset.h"
+#include "v8datamodel/PartOperationAsset.h"
 #include "v8datamodel/PlayerGui.h"
 #include "v8datamodel/VehicleSeat.h"
 #include "v8datamodel/KeyframeSequence.h"
 #include "v8datamodel/KeyframeSequenceProvider.h"
-#include "V8DataModel/NonReplicatedCSGDictionaryService.h"
+#include "v8datamodel/NonReplicatedCSGDictionaryService.h"
 #include "v8tree/Instance.h"
 #include "v8tree/Service.h"
 #include "v8xml/XmlSerializer.h"
@@ -65,7 +65,7 @@
 #include "CommonInsertWidget.h"
 #include "RobloxView.h"
 
-#include "Util/RobloxGoogleAnalytics.h"
+#include "util/RobloxGoogleAnalytics.h"
 #include "QtUtilities.h"
 
 // Publish Selection to Roblox

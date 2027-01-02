@@ -20,7 +20,7 @@
 
 // Roblox Headers
 #include "reflection/EnumConverter.h"
-#include "Util/BrickColor.h"
+#include "util/BrickColor.h"
 #include "reflection/type.h"
 #include "script/ScriptAnalyzer.h"
 

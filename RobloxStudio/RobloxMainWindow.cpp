@@ -125,7 +125,7 @@
 #include "FindDialog.h"
 #include "ScriptTextEditor.h"
 
-#include "Util/RobloxGoogleAnalytics.h"
+#include "util/RobloxGoogleAnalytics.h"
 #include "StudioDeviceEmulator.h"
 
 #ifdef RBX_STUDIO_RIBBON_NATIVE

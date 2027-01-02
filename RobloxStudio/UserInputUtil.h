@@ -9,10 +9,10 @@
 #include "G3D/Vector2.h"
 
 // Roblox Headers
-#include "Util/KeyCode.h"
-#include "Util/G3DCore.h"
+#include "util/KeyCode.h"
+#include "util/G3DCore.h"
 #include "rbx/debug.h"
-#include "V8DataModel/InputObject.h"
+#include "v8datamodel/InputObject.h"
 
 #define GET_X_LPARAM(l)			((short)(l & 0x0000FFFF))
 #define GET_Y_LPARAM(l)			((short)((l & 0xFFFF0000) >> 16))

@@ -16,7 +16,7 @@
 
 // Roblox headers
 #include "AuthenticationHelper.h"
-#include "Util/Http.h"
+#include "util/Http.h"
 #include "FastLog.h"
 
 #if defined(RBX_LINUX) && !defined(__ANDROID__)
