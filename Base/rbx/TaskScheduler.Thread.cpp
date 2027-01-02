@@ -54,6 +54,13 @@ public:
 	void end()
 	{
 		done = true;
+#ifdef __linux__
+		// Phase 21 (wave 17): an idle thread may be parked in
+		// waitForIdleWork; wake it so join()/dropThread() do not wait
+		// out the idle timeout. Safe during teardown because the
+		// idle members are declared before `threads` (see header).
+		taskScheduler->wakeIdleThreads();
+#endif
 	}
 
 	void join()
@@ -151,6 +158,9 @@ void TaskScheduler::setThreadCount(ThreadPoolConfig threadConfig)
 	RBXASSERT(requestedCount>0);
 
 	desiredThreadCount = (size_t)requestedCount;
+#ifdef __linux__
+	wakeIdleThreads(); // Phase 21: idle threads re-check shouldDropThread()
+#endif
 
 	while (threads.size() < (size_t)requestedCount)
 		threads.push_back(Thread::create(this));
@@ -232,6 +242,14 @@ void TaskScheduler::Thread::releaseJob()
 		taskScheduler->scheduleJob(*job);
 	}
 	job.reset();
+#ifdef __linux__
+	// Phase 21 (wave 17): finishing a job can unblock arbiter-
+	// conflicting waiting jobs and release the cyclic executive,
+	// neither of which scheduleJob() signals on the remove-requested
+	// path. Wake idle threads to re-check. (The scheduleJob() path
+	// signals too; a second broadcast is harmless.)
+	wakeIdleThreads();
+#endif
 }
 
 
@@ -273,6 +291,10 @@ void TaskScheduler::enableThreads(Threads& threads)
 		RBXASSERT(!(*iter)->enabled);
 		(*iter)->enabled = true;
 	}
+#ifdef __linux__
+	if (!threads.empty())
+		wakeIdleThreads(); // Phase 21: re-enabled threads may take work now
+#endif
 	threads.clear();
 }
 
@@ -287,6 +309,15 @@ void TaskScheduler::Thread::loop()
 	shared_ptr<Thread> self(shared_from_this());
 	while (!done)
 	{
+#ifdef __linux__
+		// Phase 21 (wave 17): snapshot the idle generation BEFORE
+		// looking for a job, so a signal landing between the
+		// no-job decision and the wait is caught by the wait
+		// predicate instead of being lost. The timeout is computed
+		// under the scheduler mutex below.
+		const unsigned long long idleGeneration = taskScheduler->idleGenerationSnapshot();
+		double idleTimeoutSeconds = 0.010;
+#endif
 		{
 			RBX::mutex::scoped_lock lock(taskScheduler->mutex);
 			FASTLOG1(FLog::TaskSchedulerFindJob,
@@ -330,6 +361,10 @@ void TaskScheduler::Thread::loop()
 
 			if (done)
 				break;
+#ifdef __linux__
+			if (!job)
+				idleTimeoutSeconds = taskScheduler->idleWaitTimeoutSeconds();
+#endif
 		}
 
 		if (job)
@@ -337,25 +372,23 @@ void TaskScheduler::Thread::loop()
 			if (runJob() == TaskScheduler::Done)
 				job->isRemoveRequested = true;
 		}
-		else 
+		else
 		{
-			Time::Interval sleepTime = taskScheduler->getShortestSleepTime();
 #ifdef __linux__
-			// Phase 21 (wave 16): nap even when sleepTime is not
-			// positive. That case (nextWakeTime already past, but
-			// findJobToRun gave this thread nothing: disabled,
-			// arbiter conflict, another thread took the job) used
-			// to fall straight back to re-taking the scheduler
-			// mutex in a tight loop, burning a whole core and
-			// contending with the threads doing real work. The
-			// 1 ms nap below is the same one the positive case
-			// already took, so idle latency does not change class;
-			// a condition-variable wakeup remains the real fix and
-			// still wants TaskScheduler tests behind it.
-			(void)sleepTime;
+			// Phase 21 (wave 17): signaled idle wait instead of the
+			// 1 ms nap. Returns immediately when add/reschedule/
+			// scheduleJob/enable/end bumped the generation since the
+			// snapshot at the top of this iteration (no lost wakeup,
+			// including the disabled/arbiter-conflict case wave 16
+			// napped through), otherwise at the earliest of the next
+			// sleeping job's due time, the cyclic frame boundary and
+			// the 10 ms cap for time-based eligibility nobody
+			// signals. No busy-spin: the wait has a floor and even a
+			// condvar failure falls back to a 1 ms nap inside.
+			taskScheduler->waitForIdleWork(idleGeneration, idleTimeoutSeconds);
 #else
+			Time::Interval sleepTime = taskScheduler->getShortestSleepTime();
 			if (sleepTime.seconds()>0)
-#endif
 			{
 				// The most efficient thing is to sleep for a super-short period of time.
 				// This is more efficient than waiting on a mutex, and the timespan is
@@ -370,6 +403,7 @@ void TaskScheduler::Thread::loop()
 				::nanosleep(&nap, NULL);
 #endif
 			}
+#endif
 		}
 	}
 
@@ -437,6 +471,9 @@ void TaskScheduler::cancelCyclicExecutive()
 	cyclicExecutiveJobs.clear();
 
 	RBXASSERT( cyclicExecutiveJobs.empty() );
+#ifdef __linux__
+	wakeIdleThreads(); // Phase 21: cyclic gating lifted for waiting jobs
+#endif
 }
 
 void TaskScheduler::releaseCyclicExecutive(TaskScheduler::Job* job)
