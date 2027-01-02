@@ -340,7 +340,22 @@ void TaskScheduler::Thread::loop()
 		else 
 		{
 			Time::Interval sleepTime = taskScheduler->getShortestSleepTime();
+#ifdef __linux__
+			// Phase 21 (wave 16): nap even when sleepTime is not
+			// positive. That case (nextWakeTime already past, but
+			// findJobToRun gave this thread nothing: disabled,
+			// arbiter conflict, another thread took the job) used
+			// to fall straight back to re-taking the scheduler
+			// mutex in a tight loop, burning a whole core and
+			// contending with the threads doing real work. The
+			// 1 ms nap below is the same one the positive case
+			// already took, so idle latency does not change class;
+			// a condition-variable wakeup remains the real fix and
+			// still wants TaskScheduler tests behind it.
+			(void)sleepTime;
+#else
 			if (sleepTime.seconds()>0)
+#endif
 			{
 				// The most efficient thing is to sleep for a super-short period of time.
 				// This is more efficient than waiting on a mutex, and the timespan is
