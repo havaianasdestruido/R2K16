@@ -1,11 +1,16 @@
 # Linux signal policy (Phase 26)
 
-Status: implemented for Studio, build pendente. No full-repo build
-has run (the `linux.yml` CI workflow is not in place); the policy
-module and the Qt wiring pattern were compiled and exercised in a
-sandbox harness against the real sources, described below. The
+Status: implemented for Studio and the LinuxClient shell, plus
+the RCC shutdown component for the Phase 67 daemon; build
+pendente. No full-repo build has run (the `linux.yml` CI workflow
+is not in place); the policy module, the Qt wiring pattern, the
+client shell and the RCC component were compiled and exercised in
+sandbox harnesses against the real sources, described below. The
 Phase 26 gate -- kill/restart test for a headless binary -- is met
-by that harness for the module, not yet by a built Studio binary.
+by those harnesses for the module, the shell and the component,
+not yet by built Studio/client/RCC binaries from the repo build.
+There is no Linux RCC daemon yet (Phase 67); nothing here claims
+one.
 
 ## What Phase 26 asked
 
@@ -22,9 +27,10 @@ chance to flush settings or prompt about unsaved work.
 
 `Base/include/rbx/Linux/SignalPolicyLinux.h` +
 `Base/rbx/Linux/SignalPolicyLinux.cpp`, compiled into Base beside
-the crash reporter, installed by `RobloxStudio/main.cpp` first
-thing in `main()` on `RBX_LINUX`, before the crash reporter,
-QApplication and any thread.
+the crash reporter. Three entry points adopt the same module --
+Studio, the LinuxClient shell and RCC -- through thin wrappers
+that add only entry-point semantics, so the policy cannot drift
+into three variants.
 
 No signal handlers. SIGPIPE is set to `SIG_IGN`: writes to closed
 sockets/pipes fail with `EPIPE`, which networking code already has
@@ -56,6 +62,81 @@ Failure to install is not fatal -- offline-first, Studio still
 opens -- but it is announced on stderr, because the fallback is
 the old behaviour: SIGPIPE kills, SIGTERM kills mid-teardown.
 
+### Studio
+
+`RobloxStudio/main.cpp` installs first thing in `main()` on
+`RBX_LINUX`, before the crash reporter, QApplication and any
+thread, and watches the signalfd with a `QSocketNotifier` as
+described above.
+
+### LinuxClient shell (Phase 50 adoption)
+
+`LinuxClient/SignalShutdown.{h,cpp}` wraps the module for the
+shell. `LinuxClient/main.cpp` installs it after argument parsing,
+`--help`/`--version`/`--capabilities`, the place-file check and
+the crash-consent prompt, and before the crash reporter, SDL and
+any thread. That install point is deliberate and differs from
+Studio: before it the shell has no state to flush, no window and
+no thread, so the default disposition is the correct outcome;
+the terminal consent prompt stays Ctrl-C-able instead of having
+SIGINT blocked under a blocking `getline`; and `--help` piped
+into `head` keeps standard SIGPIPE behaviour. A checkpoint right
+after install catches a signal that arrived during startup.
+
+The diagnostic-window pump (`LinuxClient/SdlWindow.cpp`) checks
+the signalfd on every iteration; its existing 250 ms
+blocking-wait slices bound the shutdown latency, with no spin
+and no extra thread. On SIGINT/SIGTERM it destroys the window,
+quits SDL, and main uninstalls the crash reporter then the
+policy (reverse order) and exits `128 + signo` -- 130/143 -- so
+scripts see the cause while teardown still ran. SDL's own
+SIGINT/SIGTERM handlers are disabled via
+`SDL_HINT_NO_SIGNAL_HANDLERS` only while the policy is installed,
+so they cannot fight the signalfd or resurrect behind the
+released second signal; if policy installation failed, SDL's
+handler stays as the graceful fallback (it converts the signal
+to `SDL_QUIT`). The no-SDL2 stub checks the same checkpoint, so
+`--window` under SIGTERM reports termination, not "not compiled
+in". When the real DataModel main loop lands it should watch
+`signalShutdownFd()` in its poll/epoll set instead of the pump
+slices, and flush settings/place state on the first signal.
+
+### RCC (Phase 67 adoption, component only)
+
+`RCCService/Linux/RccShutdownLinux.{h,cpp}` is the shutdown
+component the Linux RCC daemon will link, with its guarded
+opt-in OBJECT-library CMake (`RBX_BUILD_LINUX_RCC_SHUTDOWN`,
+default OFF). It is not a daemon and does not pretend to be one:
+`RCCService/RCCService.cpp` is a Windows-service file no Linux
+configure compiles, and there is no Linux RCC target in the root
+build yet. The daemon contract is in the header: install the
+policy first in the daemon `main()` (before any thread), then
+the Phase 17 crash reporter (`installForApp("RCCService")`),
+watch `rccTerminationSignalFd()` in the job/soap poll loop beside
+the listening sockets (or block in `waitForRccShutdownSignal()`
+while idle), on the first signal stop accepting work and drain
+or fail in-flight jobs in normal control flow, uninstall reporter
+then policy, and exit 0 -- the clean `systemctl stop` outcome,
+where the interactive client deliberately exits `128 + signo`
+instead. A second signal kills a hung drain by the signal
+itself; the future systemd unit's `TimeoutStopSec` is the outer
+bound behind that. Root-CMake wiring and the daemon `main()`
+belong to Phase 67.
+
+### Crash-reporter coexistence (all three)
+
+The Phase 17 fatal set (SIGSEGV/SIGBUS/SIGILL/SIGFPE/SIGABRT) is
+disjoint from the policy set (SIGPIPE/SIGINT/SIGTERM). Install
+order is signal policy first, crash reporter second; uninstall
+is the exact reverse, so the reporter is still installed through
+a signal-driven teardown and a crash inside that teardown is
+still reported and still dies by the original fatal signal.
+Uninstalling the policy drains a still-pending termination
+signal and reports it, instead of letting the restored mask
+deliver it as a surprise kill during a normal exit; a signal
+arriving after the drain is the sender forcing the issue and
+acts the default way.
+
 ## Core-dump policy
 
 Untouched, on purpose. `RLIMIT_CORE` and the systemd coredump
@@ -82,10 +163,12 @@ after uninstall.
   effect, recorded here rather than discovered later.
 - SIGHUP is not intercepted: closing the terminal still ends the
   process the default way. Only SIGINT/SIGTERM are graceful.
-- The client shell (Phase 50) and RCCService (Phase 67) do not
-  install this yet; the module is deliberately not client- or
-  Studio-specific so both can adopt it unchanged. RCC in
-  particular wants exactly this SIGTERM behaviour under systemd.
+- The Linux RCC daemon does not exist yet (Phase 67): the RCC
+  component and its contract are in, root-CMake wiring, the
+  daemon `main()`, the job drain and the systemd unit are not.
+  The client shell's DataModel main loop likewise does not exist
+  yet; the diagnostic-window pump is the only loop checking the
+  signalfd today, at 250 ms slice granularity.
 - A termination signal that arrives while a modal dialog other
   than the close prompt is up goes through `closeAllWindows()`
   like any close request; if that cannot complete, the second
@@ -125,7 +208,36 @@ ran the kill/restart gate as child processes:
   branch contains the install, notifier and uninstall in order.
 - ASan/UBSan clean on the headless harness.
 
-Not compiled: `RobloxStudio/main.cpp` and Base as a whole (no
-full build; `linux.yml` not pasted). The notifier lambda is
-Linux/Qt6-only code inside `#ifdef RBX_LINUX`, so Windows/macOS
-preprocess it away entirely, which the simulation checks.
+Client/RCC adoption (wave 18), same compiler and flags, real
+`SignalShutdown.cpp` + `RccShutdownLinux.cpp` +
+`SignalPolicyLinux.cpp` + `CrashReporterLinux.cpp` (with its
+XDG/SystemUtil dependencies): a child-process harness passed
+14/14 -- API contract (ENOTCONN before install, EALREADY on
+double install, close-on-exec fd, wait timeout, 130/143 exit
+codes), control child dying by SIGPIPE while policy children
+(client and RCC) get `EPIPE` and exit 0, a pending SIGTERM
+drained on uninstall instead of killing, client SIGTERM/SIGINT
+graceful exits 143/130, the signalfd watched through `poll()`
+then accepted at the checkpoint, a second signal killing a hung
+client teardown and a hung RCC drain, RCC SIGTERM/SIGINT
+graceful exits 0, and a SIGSEGV raised inside signal teardown
+still writing the crash report and dying by SIGSEGV. ASan/UBSan
+run also 14/14. The real shell sources (stub Phase 58 helper,
+real policy; SDL2 2.30 headers extracted from the libsdl2-dev
+package, runtime library from the system) built in both
+variants: `--help` exit 0 naming 130/143, bare run exit 3,
+`--window` stub exit 3, `--window --window-timeout-ms=400` under
+the dummy video driver exit 0, and SIGTERM/SIGINT sent to a
+running `--window` process closed it gracefully at exits
+143/130. Mini-CMake with a stub `roblox` target built and linked
+the shell with the wrapper and the RCC OBJECT library; RCC
+standalone OFF declares no target, ON builds the component, and
+the RCC header/translation unit compile empty with
+`__ANDROID__` defined (0 symbols).
+
+Not compiled: `RobloxStudio/main.cpp`, Base as a whole, and any
+repo-build client/RCC binary (no full build; `linux.yml` not
+pasted). The notifier lambda is Linux/Qt6-only code inside
+`#ifdef RBX_LINUX`, so Windows/macOS preprocess it away
+entirely, which the simulation checks. The Phase 50 and Phase 67
+gates stay open.

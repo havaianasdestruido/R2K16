@@ -11,7 +11,8 @@ declares the rest missing instead of faking a client:
 
 - `LinuxClient/main.cpp` — entry point. Parses arguments, checks a
   given place file exists, resolves crash-reporting consent,
-  installs the local crash reporter when consented, then either
+  installs the Phase 26 signal policy and the local crash
+  reporter when consented, then either
   exits 3 naming what is not implemented or, only with
   `--window` in a build that opted into the SDL2 window, opens
   the diagnostic window below. No empty window that looks like
@@ -29,6 +30,13 @@ declares the rest missing instead of faking a client:
 - `LinuxClient/ShellOptions.h` + `.cpp` — pure argument parser
   (no I/O, so `--help` and usage errors are side-effect free) and
   the usage/version/capability texts.
+- `LinuxClient/SignalShutdown.h` + `.cpp` — the shell's wrapper
+  over the Phase 26 signal policy (`docs/linux-signals.md`):
+  SIGPIPE ignored, SIGINT/SIGTERM graceful via signalfd, second
+  signal forces a hung teardown, exit 130/143 after teardown.
+  Installed after parsing/consent and before the crash reporter
+  and SDL, so `--help` and the terminal prompt keep standard
+  signal behaviour.
 - `LinuxClient/CrashConsentPrompt.h` + `.cpp` — the Phase 58
   first-run consent prompt (terminal, because there is no window
   yet), on top of the wave-15 helper in
@@ -89,11 +97,15 @@ Exit codes: 0 = `--help`/`--version`/`--capabilities`, or
 ran), 2 = bad arguments or missing place file, 3 = arguments fine
 but the client (or the SDL2 window) is not implemented yet,
 4 = `--window` was compiled in but SDL2 could not open a window
-(the `SDL_GetError()` text is printed). Parsing and the place
-check run before the consent prompt and reporter install, so help
-and usage errors never prompt, write settings or create a crash
-log; the window opens after consent and reporter install, so a
-crash inside SDL is reported like any other startup crash.
+(the `SDL_GetError()` text is printed), 130/143 = SIGINT/SIGTERM
+received and the shell shut down gracefully (send the signal
+again during teardown to force). Parsing and the place
+check run before the consent prompt, signal policy and reporter
+install, so help and usage errors never prompt, write settings,
+create a crash log or change a signal disposition; the window
+opens after consent, policy and reporter install, so a crash
+inside SDL is reported like any other startup crash and SIGTERM
+closes the window gracefully instead of killing the shell.
 
 ## Crash-reporting consent (Phase 58 prompt)
 
@@ -131,8 +143,9 @@ cmake --build build --target LinuxClient   # produces RobloxPlayer
 OFF (the default) adds no target, define or link input anywhere;
 ON outside desktop Linux is a root configure error naming the
 supported path. The target links the `roblox` shared library for
-the exported Phase 58 helper symbols and adds
-`ClientShared/Linux` to its include path for the helper header.
+the exported Phase 58 helper symbols and the Phase 26 signal
+policy symbols, and adds `ClientShared/Linux` and `Base/include`
+to its include path for their headers.
 
 The SDL2 diagnostic window is a second opt-in inside that one:
 

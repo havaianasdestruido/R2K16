@@ -6,10 +6,13 @@
 // graceful shutdown, and a core-dump policy, gated on a kill/restart
 // test of a headless binary. The Phase 17 crash reporter deliberately
 // left all of this out (it handles only the fatal synchronous
-// signals); this is the other half, and the Studio entry point
-// installs both first thing in main() on RBX_LINUX. Wiring the
-// client shell and RCCService to the same policy is their phases'
-// work (50/67); nothing here is client-specific.
+// signals); this is the other half. Studio installs both first
+// thing in main() on RBX_LINUX; the LinuxClient shell adopts the
+// same policy through LinuxClient/SignalShutdown.h (installed
+// after parsing/consent, before its crash reporter and SDL), and
+// RCC through RCCService/Linux/RccShutdownLinux.h (the Phase 67
+// daemon component; no Linux RCC daemon exists yet). Nothing
+// here is entry-point-specific.
 //
 // Design: no signal handlers at all. SIGPIPE is set to SIG_IGN, so a
 // write to a closed socket or pipe fails with EPIPE -- which the

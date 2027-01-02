@@ -31,10 +31,14 @@
 // Scope is deliberately narrow. Only the fatal synchronous signals
 // are handled (SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT). SIGPIPE,
 // SIGTERM and graceful-shutdown policy are Phase 26
-// (rbx/Linux/SignalPolicyLinux.h, docs/linux-signals.md), installed
-// by the same entry point. The Studio
-// entry point (RobloxStudio/main.cpp) installs this first thing in
-// main() on RBX_LINUX; wiring the client shell is Phase 58 work.
+// (rbx/Linux/SignalPolicyLinux.h, docs/linux-signals.md). The
+// fatal set here is disjoint from the policy set, and every
+// entry point installs the policy first, this reporter second,
+// and uninstalls in exact reverse, so the reporter covers a
+// crash inside signal-driven teardown: Studio
+// (RobloxStudio/main.cpp, first thing in main() on RBX_LINUX),
+// the LinuxClient shell (Phase 58 helper, after consent), and
+// RCC (RccShutdownLinux.h contract, Phase 67 daemon).
 
 #if (defined(RBX_LINUX) || defined(__linux__)) && !defined(__ANDROID__)
 
