@@ -5,7 +5,16 @@
 #include <algorithm>	// defines std::min and std::max before Windows.h takes over
 
 #include "boost/config/user.hpp"
-#ifndef ROBLOX_BOOST_CONFIGS
+// ROBLOX_BOOST_CONFIGS is only a marker the vendored contrib
+// boost/config/user.hpp defined (it set no config macros); it
+// proves the contrib tree is the one being included. Desktop
+// Linux deliberately builds against the system Boost instead
+// (cmake/Modules/Boost.cmake, Phase 10), whose user.hpp has no
+// such marker, so requiring it there #errors every TU that
+// includes this header. Keep the check everywhere the contrib
+// tree is still the contract, Android included (it defines
+// __linux__ too but keeps the contrib Boost).
+#if !defined(ROBLOX_BOOST_CONFIGS) && !(defined(__linux__) && !defined(__ANDROID__))
 #error	// Please re-get the full boost directory
 #endif
 #include "boost/shared_ptr.hpp"
