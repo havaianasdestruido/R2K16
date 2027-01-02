@@ -39,6 +39,7 @@ char publicKey[] = {
 };
 #endif
 
+#ifdef RBX_BUILD_CRYPT
 // Decode a base64 signature. Returns the decoded length (> 0) and
 // hands the caller a malloc'd buffer to free, or 0 with *out == NULL
 // on any malformed input: empty, non-alphabet bytes, misplaced
@@ -51,7 +52,6 @@ char publicKey[] = {
 int unbase64(const std::string& input, unsigned char** out)
 {
     *out = 0;
-#ifdef RBX_BUILD_CRYPT
     std::string clean;
     clean.reserve(input.size());
     for (size_t i = 0; i < input.size(); ++i)
@@ -105,11 +105,8 @@ int unbase64(const std::string& input, unsigned char** out)
     }
     *out = buffer; // caller frees
     return length;
-#else
-    (void)input;
-    return 0;
-#endif
 }
+#endif // RBX_BUILD_CRYPT
 
 // Verify that the plaintext message matches the base64-encoded
 // signature. The signature scheme is the historical RSA PKCS#1 v1.5
@@ -165,7 +162,12 @@ int verifyMessage(const std::string& message, const std::string& sig_b64)
     free(signature);
     return ret;
 #else
-    return 1;
+    // No crypto built for this platform: fail closed. Returning
+    // success here (the old behaviour) silently accepted every
+    // signature on platforms without RBX_BUILD_CRYPT.
+    (void)message;
+    (void)sig_b64;
+    return 0;
 #endif
 }
 } // namespace
