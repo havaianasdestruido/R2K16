@@ -1,12 +1,41 @@
 #include "util/ProgramMemoryChecker.h"
 #include "rbx/rbxTime.h"
+// Desktop Linux has no Mach-O image to hash and no issued Linux
+// golden hash for a server to compare against, so program-memory
+// hashing is a declared absence there -- the same state Studio,
+// Android and iOS already run in below (no scanning regions, zero
+// hashes, step() never signals completion), not a fake hash of some
+// other region. Android also defines __linux__, hence the explicit
+// exclusion; RBX_LINUX is defined by the root CMakeLists only for
+// CMAKE_SYSTEM_NAME=Linux. Enabling this on Linux needs all of: an
+// ELF text-region lookup (dl_iterate_phdr PT_LOAD), initialProgramHash
+// wired in the Linux player startup (today only WindowsClient sets
+// it, so a real hash would read as "code changed" in
+// ClientReplicator::MemoryCheckerJob), and a golden hash issued for
+// the Linux build. See docs/linux-program-memory-checker.md.
+#if (defined(RBX_LINUX) || defined(__linux__)) && !defined(__ANDROID__)
+#	define RBX_PMC_LINUX_NO_HASH 1
+#else
+#	define RBX_PMC_LINUX_NO_HASH 0
+#endif
+
+#if !defined(RBX_STUDIO_BUILD) && !defined(__ANDROID__) && !defined(RBX_PLATFORM_IOS) && !RBX_PMC_LINUX_NO_HASH
+#	define RBX_PMC_HASHING_ENABLED 1
+#else
+#	define RBX_PMC_HASHING_ENABLED 0
+#endif
+
+#if RBX_PMC_HASHING_ENABLED
 #include "util/MachOBaseAddr.h"
+#endif
 #include "util/xxhash.h"
 
 #if defined(__has_feature)
 #	define ADDRESS_SANITIZER __has_feature(address_sanitizer)
+#elif defined(__SANITIZE_ADDRESS__)
+#	define ADDRESS_SANITIZER 1
 #else
-#	define ADDRESS_SANITIZER defined(__SANITIZE_ADDRESS__)
+#	define ADDRESS_SANITIZER 0
 #endif
 
 namespace RBX
@@ -43,14 +72,17 @@ ScanRegion ScanRegion::getScanRegion(const char* module, const char* RegionName)
 PmcHashContainer::PmcHashContainer(const PmcHashContainer& init) : nonce(init.nonce), hash(init.hash) {}
     
 ProgramMemoryChecker::ProgramMemoryChecker()
-    : currentRegion(0)
+    : hsceHashOrReduced(0)
+    , hsceHashAndReduced(0)
+    , bytesPerStep(0)
+    , currentRegion(0)
     , currentMemory(NULL)
     , scanningRegions()
     , lastCompletedHash(0)
     , lastGoldenHash(0)
     , lastCompletedTime(Time::nowFast())
 {
-#if !defined(RBX_STUDIO_BUILD) && !defined(__ANDROID__) && !defined(RBX_PLATFORM_IOS)
+#if RBX_PMC_HASHING_ENABLED
     uint32_t baseAddr = machODynamicBaseAddress();
     uint32_t baseSize = machOTextSize();
     scanningRegions.resize(kNumberOfSectionHashes);
@@ -101,7 +133,7 @@ unsigned int ProgramMemoryChecker::getLastCompletedHash() const
 
 unsigned int ProgramMemoryChecker::step() 
 {
-#if !defined(RBX_STUDIO_BUILD) && !defined(__ANDROID__) && !defined(RBX_PLATFORM_IOS) && !ADDRESS_SANITIZER
+#if RBX_PMC_HASHING_ENABLED && !ADDRESS_SANITIZER
     unsigned int bytesLeftForThisStep = bytesPerStep;
     //bool allHashCompleted = false;
     
@@ -183,7 +215,7 @@ Time ProgramMemoryChecker::getLastCompletedTime() const
 
 void ProgramMemoryChecker::getLastHashes(PmcHashContainer::HashVector& outHashes) const
 {
-#if !defined(RBX_STUDIO_BUILD) && !defined(__ANDROID__) && !defined(RBX_PLATFORM_IOS)
+#if RBX_PMC_HASHING_ENABLED
     outHashes.resize(kNumberOfHashes);
     for (int i = 0; i < kNumberOfHashes-2; ++i)
     {
@@ -191,12 +223,16 @@ void ProgramMemoryChecker::getLastHashes(PmcHashContainer::HashVector& outHashes
     }
     outHashes[kGoldHashStruct] = lastGoldenHash;
     outHashes[kAllHashStruct] = lastCompletedHash;
+#else
+    // Declared absence (Studio/Android/iOS/desktop Linux): report no
+    // hashes rather than leaving a caller's stale vector in place.
+    outHashes.clear();
 #endif
 }
 
 unsigned int ProgramMemoryChecker::hashScanningRegions(size_t regions) const
 {
-#if !defined(RBX_STUDIO_BUILD) && !defined(__ANDROID__) && !defined(RBX_PLATFORM_IOS)
+#if RBX_PMC_HASHING_ENABLED
     void* hashState = XXH32_init(kHASH_SEED_INIT);
     const size_t termRegion = std::min(regions, scanningRegions.size());
     for (size_t i = 0; i < termRegion; ++i)
